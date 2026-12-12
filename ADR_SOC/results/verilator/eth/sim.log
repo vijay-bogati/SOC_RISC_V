@@ -20,6 +20,6 @@ ADR SoC Ethernet test
   PASS  it still works after errors
 All checks passed
 
-[TB] RESULT: PASS (287990 cycles)
+[TB] RESULT: PASS (285782 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

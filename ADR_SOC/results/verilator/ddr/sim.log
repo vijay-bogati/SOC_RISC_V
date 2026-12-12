@@ -20,6 +20,6 @@ ADR SoC DDR4 test
   PASS  code runs from DDR
 All checks passed
 
-[TB] RESULT: PASS (378615 cycles)
+[TB] RESULT: PASS (377654 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

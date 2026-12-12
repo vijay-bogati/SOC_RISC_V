@@ -10,6 +10,8 @@
 // The netlist is zero-delay and uses generic Yosys gates. The boot ROM and SRAM storage stay
 // black boxes in synthesis, like memory macros, so their behavioural model is compiled here and
 // loads +rom= and +sram= exactly as in RTL runs. Build the netlist first with make syn.
+// The bench's C print monitor reads the RTL's APB hierarchy, which the netlist does not have.
++define+ADR_GATE_LEVEL
 ${ADR_ROOT}/rtl/adr_soc/mem/adr_mem_model.sv
 ${ADR_ROOT}/syn/out/adr_soc_top_syn.v
 

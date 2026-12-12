@@ -19,6 +19,6 @@ ADR SoC AES test
   PASS  result is right when run under interrupt
 All checks passed
 
-[TB] RESULT: PASS (245205 cycles)
+[TB] RESULT: PASS (245326 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

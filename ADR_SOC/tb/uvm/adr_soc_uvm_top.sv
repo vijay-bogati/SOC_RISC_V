@@ -14,9 +14,11 @@
 //   i_dut                    the chip; adr_soc_probes.sv is bound into it (fabric monitors and
 //                            the C-UVM handshake path), so this file has no path into the chip
 //   uvm_test_top.env         adr_soc_env_pkg.sv, tests in uvm_tests/, chosen with +UVM_TESTNAME
-// The chip sees the same pins and the same clocks as on the Verilator bench, so a C test takes
-// the same number of cycles on both (with the loopbacks it uses, e.g. for periph
-// SIM_ARGS="+loopback_gpio +loopback_uart1").
+// The chip sees the same pins and the same clocks as on the Verilator bench. A test's cycle count
+// still differs between the two benches: the UVM runs use the C-UVM handshake build (ADR_TB_SYNC)
+// and VIP drivers in place of the fixed loopbacks, so compare each bench only with its own
+// baseline (the summary files in results/). A test that needs
+// loopbacks gets them per run, e.g. for periph SIM_ARGS="+loopback_gpio +loopback_uart1".
 // The UART, SPI and I2C interfaces hold pin-level assertions (ADR_ASSERTIONS_PLAN 5.1-5.3);
 // +no_sva switches them off for speed or debug, never in a regression.
 

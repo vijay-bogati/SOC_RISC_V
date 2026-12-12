@@ -36,6 +36,9 @@ TEST      ?= smoke
 # for smoke on Verilator). Every build and run is started in its own memory-capped scope at low
 # priority, so if one grows too large only that job is killed. LIMIT= turns this off.
 JOBS      ?= 2
+# Verilator 5.020 is the tested version; the OS package moved to 5.032, which stops with an internal
+# error on axi_dw_downsizer.sv. Use a 5.020 build in ~/tools when it is there, else the one on PATH.
+VERILATOR ?= $(firstword $(wildcard $(HOME)/tools/verilator-5.020/bin/verilator) verilator)
 PARALLEL  ?= 1
 MEM_MAX   ?= 8G
 LIMIT     ?= systemd-run --user --scope --quiet -p MemoryMax=$(MEM_MAX) nice -n 10
@@ -80,6 +83,9 @@ RUN_DIR     := $(RESULTS_DIR)/$(SIM)$(VIEW)
 C_DIR_sv    := tb/verilator/c_tests
 C_DIR_uvm   := tb/uvm/c_tests
 C_DIR       := $(C_DIR_$(TB))
+# Common C test library for both benches: the one register API, the SoC map, reporting, traps.
+C_LIB       := tb/common/c_lib
+C_LIB_FILES := $(C_LIB)/adr_lib.c $(C_LIB)/adr_lib.h $(C_LIB)/adr_reg.h $(C_LIB)/adr_soc_map.h
 # The UVM bench's C tests use the C-UVM handshake (-DADR_TB_SYNC). TB_SYNC=0 builds them without
 # it, into their own folder: the images then equal the Verilator bench's, for an exact cycle check.
 TB_SYNC     ?= 1
@@ -110,7 +116,8 @@ CROSS   := riscv64-unknown-elf-
 SW_FLAGS := -march=rv64gc -mabi=lp64d -mcmodel=medany -O2 -g -ffreestanding \
             -fno-builtin -fno-common -nostdlib -nostartfiles -Wall -Wextra
 
-VERILATOR_FLAGS := --binary -j $(JOBS) -O2 -Wno-fatal -Wno-style -Wno-lint \
+# --assert: the RTL's and the bench's assertions run; a failing one is caught by check_sim_log.py.
+VERILATOR_FLAGS := --binary -j $(JOBS) -O2 --assert -Wno-fatal -Wno-style -Wno-lint \
   -Wno-PINCONNECTEMPTY -Wno-ASSIGNDLY -Wno-DECLFILENAME -Wno-UNUSED \
   -Wno-UNOPTFLAT -Wno-BLKANDNBLK --unroll-count 256 \
   -CFLAGS "-O1" --top-module tb_top --prefix Vtb_top $(VERILATOR_EXTRA)
@@ -161,6 +168,7 @@ regress_summary:
 	  if [ -d $(RUN_DIR)/$$t ]; then cat $(RUN_DIR)/$$t.out > $(RUN_DIR)/$$t/run.out; fi; \
 	  rm -f $(RUN_DIR)/$$t.out; \
 	  if grep -qE '^(# )?\[TOP\] VERDICT: PASS' $$log; then r=PASS; else r=FAIL; failed=1; fi; \
+	  if ! python3 scripts/check_sim_log.py $$log; then r="FAIL (log check)"; failed=1; fi; \
 	  echo "$$t $$r $$(grep -oE '[0-9]+ cycles' $$log | tail -1)" >> $$summary; \
 	done; \
 	cat $$summary; \
@@ -175,9 +183,9 @@ $(SW_DIR)/boot_rom.elf: $(C_DIR)/boot_rom.S
 	@mkdir -p $(@D)
 	$(CROSS)gcc $(SW_FLAGS) -Wl,-Ttext=0x10000 -o $@ $<
 
-$(SW_DIR)/$(TEST).elf: $(C_DIR)/crt0.S $(C_DIR)/adr_lib.c $(C_DIR)/adr_lib.h $(C_DIR)/$(TEST).c $(C_DIR)/link.ld
+$(SW_DIR)/$(TEST).elf: $(C_DIR)/crt0.S $(C_LIB_FILES) $(C_DIR)/$(TEST).c $(C_DIR)/link.ld
 	@mkdir -p $(@D)
-	$(CROSS)gcc $(SW_FLAGS) $(SYNC_DEFS_$(TB)_$(TB_SYNC)) -T $(C_DIR)/link.ld -o $@ $(C_DIR)/crt0.S $(C_DIR)/adr_lib.c $(C_DIR)/$(TEST).c
+	$(CROSS)gcc $(SW_FLAGS) -I$(C_LIB) $(SYNC_DEFS_$(TB)_$(TB_SYNC)) -T $(C_DIR)/link.ld -o $@ $(C_DIR)/crt0.S $(C_LIB)/adr_lib.c $(C_DIR)/$(TEST).c
 
 $(SW_DIR)/%.hex: $(SW_DIR)/%.elf scripts/bin2hex64.py
 	$(CROSS)objcopy -O binary $< $(basename $@).bin
@@ -191,7 +199,7 @@ SIM_SOURCES := sim/adr_soc.f sim/cva6.f sim/usb_files.sv \
 
 $(BUILD_DIR)/verilator$(ETHVIEW)/Vtb_top: sim/verilator.vlt $(SIM_SOURCES)
 	@mkdir -p $(@D)
-	$(LIMIT) verilator $(VERILATOR_FLAGS) $(VERILATOR_RTL_FLAGS) --Mdir $(@D) $(TP)/cva6/verilator_config.vlt sim/verilator.vlt -f sim/adr_soc.f
+	$(LIMIT) $(VERILATOR) $(VERILATOR_FLAGS) $(VERILATOR_RTL_FLAGS) --Mdir $(@D) $(TP)/cva6/verilator_config.vlt sim/verilator.vlt -f sim/adr_soc.f
 
 syn/out/adr_soc_top_syn.v:
 	@echo 'No netlist yet: run make syn first (about 2 hours).'; exit 1
@@ -201,7 +209,7 @@ NETLIST_SOURCES := sim/adr_soc_netlist.f syn/out/adr_soc_top_syn.v rtl/adr_soc/m
   $(wildcard rtl/adr_ip/*/tb/*.sv rtl/third_party_ip/*/tb/*.sv)
 $(BUILD_DIR)/verilator_netlist/Vtb_top: $(NETLIST_SOURCES)
 	@mkdir -p $(@D)
-	$(LIMIT) verilator $(VERILATOR_FLAGS) --Mdir $(@D) -f sim/adr_soc_netlist.f
+	$(LIMIT) $(VERILATOR) $(VERILATOR_FLAGS) --Mdir $(@D) -f sim/adr_soc_netlist.f
 
 # A run passes only if it prints the verdict line, so a crash or a hang cannot count as a pass.
 sim_verilator: sw verilate run_verilator

@@ -20,6 +20,6 @@ ADR SoC smoke test
   PASS  PMP-protected load traps with access fault
 All checks passed
 
-[TB] RESULT: PASS (218689 cycles)
+[TB] RESULT: PASS (218473 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

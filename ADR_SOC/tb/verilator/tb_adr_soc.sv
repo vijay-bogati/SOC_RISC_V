@@ -193,6 +193,35 @@ module tb_adr_soc
   end
   // verilator lint_on BLKSEQ
 
+`ifndef ADR_GATE_LEVEL
+  // Bench print from C (tb_print in tb/common/c_lib/adr_lib.c): the program writes one character
+  // at a time to UART0's scratch offset 0x1C, which the UART ignores, and a 0 to end the line.
+  // Passive: it only watches UART0's APB ports (word 7 = offset 0x1C), so runs that don't print are
+  // unchanged. It reads the UART's own scalar ports rather than the fabric's apb_req struct array,
+  // so it does not depend on how the fabric's buses are packed. RTL runs only;
+  // the gate-level file list defines ADR_GATE_LEVEL, as the netlist has no APB hierarchy.
+  localparam int unsigned PrintMax = 128;
+  logic [7:0]  print_buf [PrintMax];
+  int unsigned print_len = 0;
+  // verilator lint_off BLKSEQ
+  always @(posedge clk_i) begin
+    if (rst_ni && i_dut.i_lsio.i_uart0.PSEL && i_dut.i_lsio.i_uart0.PENABLE &&
+        i_dut.i_lsio.i_uart0.PWRITE && i_dut.i_lsio.i_uart0.PREADY &&
+        i_dut.i_lsio.i_uart0.PADDR == 3'd7) begin
+      if (i_dut.i_lsio.i_uart0.PWDATA[7:0] == 8'h00) begin
+        $write("[TB] C PRINT: ");
+        for (int unsigned j = 0; j < print_len; j++) $write("%c", print_buf[j]);
+        $display("  (cycle %0d)", cycles);
+        print_len = 0;
+      end else if (print_len < PrintMax) begin
+        print_buf[print_len] = i_dut.i_lsio.i_uart0.PWDATA[7:0];
+        print_len = print_len + 1;
+      end
+    end
+  end
+  // verilator lint_on BLKSEQ
+`endif
+
 `ifdef ADR_TB_TRACE
   // Optional log of CPU bus activity: +define+ADR_TB_TRACE at build time.
   always_ff @(posedge clk_i) begin

@@ -12,7 +12,7 @@
 // adr_usb_host_base_seq and build transfers from its steps: wait_connect, bus_reset, idle,
 // sof, token, data, handshake and receive (the device's answer comes back in the item).
 // The Verilator bench keeps its own host model, adr_tb_usb_host; the driver makes the same
-// bus levels at the same clock edges, so a C test takes the same cycles on both benches.
+// bus levels at the same clock edges, so each USB transfer takes the same clocks on both benches.
 //
 // The monitor decodes full-speed packets in both directions: a packet starts when the bus goes
 // from J (idle) to K, bits are taken in the middle of each bit time (cfg.clocks_per_bit USB

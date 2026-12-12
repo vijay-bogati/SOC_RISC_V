@@ -14,6 +14,6 @@ ADR SoC USB test
   PASS  the sent flag clears
 All checks passed
 
-[TB] RESULT: PASS (176988 cycles)
+[TB] RESULT: PASS (177108 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

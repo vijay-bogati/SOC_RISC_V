@@ -21,6 +21,6 @@ ADR SoC serial bus test
   PASS  free slots return error data
 All checks passed
 
-[TB] RESULT: PASS (280972 cycles)
+[TB] RESULT: PASS (280697 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

@@ -34,8 +34,8 @@ package adr_tb_pkg;
   // ---- Run control ----
   localparam longint      DefaultMaxCycles = 64'd20_000_000;  // timeout unless +max_cycles=<n>
   localparam int unsigned UartCyclesPerBit = 32;              // UART0 divisor 2, 16x oversampling
-  localparam logic [7:0]  EndPass          = 8'h04;           // EOT, END_PASS in c_tests/adr_lib.c
-  localparam logic [7:0]  EndFail          = 8'h15;           // NAK, END_FAIL in c_tests/adr_lib.c
+  localparam logic [7:0]  EndPass          = 8'h04;           // EOT, END_PASS in tb/common/c_lib/adr_lib.c
+  localparam logic [7:0]  EndFail          = 8'h15;           // NAK, END_FAIL in tb/common/c_lib/adr_lib.c
 
   // ---- Board: what the testbench puts on the chip's pins ----
   localparam logic [3:0]  BootPins      = 4'hA;

@@ -1,0 +1,12 @@
+#***************************************************************
+# Project name                  : ADR SoC
+# File Name                     : sim_log_waivers.txt
+# Module/class Name             : Waiver list for check_sim_log.py
+# Author                        : Vijay Bogati
+# Description                   : Log messages a run may print and still pass, each with its reason
+#***************************************************************
+# One waiver per line: <Python regular expression> :: <reason>
+# Keep this list short. A waiver must name the message exactly; never waive a whole class.
+
+\(vsim-3015\) \[PCDPC\] - Port size \(8\) does not match connection size \(32\) for port 's_axis_t(id|dest)'.*axis_async_fifo_adapter\.v :: Ethernet FIFO tid/tdest ports are unused (ID and DEST disabled); the width mismatch is elaboration only (review M8)
+\(vsim-3015\) \[PCDPC\] - Port size \(32\) does not match connection size \(11\) for port 'data_[io]'.*fifo_v3\.sv :: UART rx FIFO instance with an 11-bit payload in a 32-bit default port; elaboration only (review M8)

@@ -42,7 +42,9 @@ simulator with UVM 1.2, so it does not run on Verilator.
 | Also available with `TEST=` | `i2c amo dma misc uart_i2c` |
 | UVM bench only | `sba` (debug system bus access, `adr_sba_test`) |
 
-The C programs are in `tb/verilator/c_tests/` (Verilator bench) and `tb/uvm/c_tests/` (UVM bench).
+The C programs are in `tb/verilator/c_tests/` (Verilator bench) and `tb/uvm/c_tests/` (UVM bench). Both link the
+common library in `tb/common/c_lib/`: tests only write and read registers through `reg_write*`/`reg_read*`
+on addresses from `adr_soc_map.h`, with no per-block access functions.
 A test passes when its log has `[TOP] VERDICT: PASS`.
 
 ## Verilator

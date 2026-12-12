@@ -20,7 +20,8 @@
 //   - a write has len+1 W beats with WLAST on the last only; a read has len+1 R beats with RLAST
 //     on the last only.
 // SLVERR and DECERR responses are counted, not reported as errors: tests cause them on purpose.
-// A reset of the port (rst_n low) drops everything outstanding.
+// A reset of the port (rst_n low) drops everything outstanding, including a VALID still waiting
+// for READY.
 
 package adr_axi_monitor_pkg;
 
@@ -100,6 +101,13 @@ package adr_axi_monitor_pkg;
     protected adr_axi_item   b_waiting [logic [7:0]][$];
     protected adr_axi_item   r_waiting [logic [7:0]][$];
     protected longint        cycle;
+    // VALID waiting for READY on each channel, and its payload at the last clock (check_stable)
+    protected bit            aw_held, w_held, ar_held, b_held, r_held;
+    protected logic [93:0]   aw_seen;
+    protected logic [72:0]   w_seen;
+    protected logic [87:0]   ar_seen;
+    protected logic [9:0]    b_seen;
+    protected logic [74:0]   r_seen;
 
     function new(string name, uvm_component parent);
       super.new(name, parent);
@@ -112,12 +120,15 @@ package adr_axi_monitor_pkg;
         `uvm_fatal("NOCFG", "adr_axi_config not set for the monitor")
     endfunction
 
+    // On a reset of the port: drop everything outstanding, and forget any VALID that was waiting
+    // for READY (a reset may end it), so the first clock after reset is not taken for a dropped VALID.
     function void forget_all();
       aw_waiting.delete();
       w_bursts.delete();
       w_open = null;
       b_waiting.delete();
       r_waiting.delete();
+      {aw_held, w_held, ar_held, b_held, r_held} = '0;
     endfunction
 
     task run_phase(uvm_phase phase);
@@ -265,13 +276,6 @@ package adr_axi_monitor_pkg;
     endfunction
 
     // ---- VALID must stay high, and the payload unchanged, until READY ----
-
-    protected bit          aw_held, w_held, ar_held, b_held, r_held;
-    protected logic [93:0] aw_seen;
-    protected logic [72:0] w_seen;
-    protected logic [87:0] ar_seen;
-    protected logic [9:0]  b_seen;
-    protected logic [74:0] r_seen;
 
     function void check_stable();
       logic [93:0] aw_now = {cfg.vif.mon_cb.aw_id, cfg.vif.mon_cb.aw_addr, cfg.vif.mon_cb.aw_len,

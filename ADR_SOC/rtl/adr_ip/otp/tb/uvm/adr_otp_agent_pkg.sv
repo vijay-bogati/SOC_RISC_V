@@ -12,8 +12,8 @@
 //
 // Slave driver (active agent): a one-time-programmable memory of 32 words. Programming only
 // turns bits on, and contents are kept until the simulation ends. A read takes 8 clocks and a
-// program takes 32. It follows the testbench model adr_tb_otp_macro clock for clock, so a C test
-// takes the same number of cycles as on the Verilator bench. mem[] can be read and preset by a
+// program takes 32. It follows the testbench model adr_tb_otp_macro clock for clock, so each OTP
+// access takes the same clocks as on the Verilator bench. mem[] can be read and preset by a
 // test (backdoor), for example to start with fuses already blown.
 
 package adr_otp_agent_pkg;

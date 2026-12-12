@@ -10,8 +10,8 @@
 // The monitor decodes 8N1 frames from adr_uart_if.tx, counting system clocks per bit, and writes
 // one adr_uart_item per byte to its analysis port, on the clock where the middle of the stop bit
 // is reached. That is the same clock on which the Verilator bench's decoder handles the byte, so a
-// subscriber that reads its bench's cycle count in write() gets the same count as the Verilator
-// bench. The agent has no time base of its own. The number of bytes is reported at the end.
+// subscriber that reads its bench's cycle count in write() counts the way the Verilator bench does
+// (the counts of a whole test still differ between the benches, which run different builds). The agent has no time base of its own. The number of bytes is reported at the end.
 // With cfg.monitor_rx a second monitor (rx_mon) decodes the rx line the same way: the bytes sent
 // into the DUT, whoever drives the line.
 // adr_uart_coverage holds cg_uart (ADR_COVERAGE_PLAN 4.2): one sample per byte, from the

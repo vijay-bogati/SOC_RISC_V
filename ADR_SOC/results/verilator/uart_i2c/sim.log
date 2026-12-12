@@ -40,6 +40,6 @@ ADR SoC UART and I2C register test
   PASS  I2C IRQ_STATUS clear at the end
 All checks passed
 
-[TB] RESULT: PASS (666998 cycles)
+[TB] RESULT: PASS (667092 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

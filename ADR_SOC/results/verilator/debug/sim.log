@@ -28,15 +28,15 @@ debugger's register write released the program
 All checks passed
   PASS  JTAG: program finishes first boot
 
-AD  PASS  JTAG: debug link survives the SoC reset
+A  PASS  JTAG: debug link survives the SoC reset
   PASS  JTAG: no DMI scan reported an error
 [JTAG] 0 failed
-R SoC debug test
+DR SoC debug test
   PASS  debug reset restarted the program from the boot ROM
   PASS  first boot checks passed
   PASS  reset cause reports the debug module
 All checks passed
 
-[TB] RESULT: PASS (202132 cycles)
+[TB] RESULT: PASS (202228 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

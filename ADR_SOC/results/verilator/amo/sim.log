@@ -59,6 +59,6 @@ ADR SoC atomics outside SRAM and DDR4 (NEG-06..NEG-10)
   PASS  SRAM amoadd.w still works after the errors
 All checks passed
 
-[TB] RESULT: PASS (1442879 cycles)
+[TB] RESULT: PASS (1443510 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

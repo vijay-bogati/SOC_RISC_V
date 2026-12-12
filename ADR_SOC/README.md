@@ -27,6 +27,7 @@ Everything is verified in simulation, with self-checking C tests running on the 
 | `rtl/third_party_ip/cva6/` | The CVA6 CPU |
 | `rtl/placeholders/` | Stubs for PCIe, MIPI and graphics, outside the build |
 | `tb/common/` | Testbench definitions shared by both SoC benches (`adr_tb_pkg.sv`) |
+| `tb/common/c_lib/` | Common C test library for both benches: one register write/read API for every block (8/16/32/64-bit), the SoC address map, reporting, interrupts, C-UVM handshake |
 | `tb/verilator/` | The SoC bench, proven on Verilator: `tb_top.sv` with the JTAG debugger for the `debug` test, `tb_adr_soc.sv` with the board |
 | `tb/verilator/c_tests/` | Its boot ROM stub, start-up code and C tests |
 | `tb/uvm/` | The UVM SoC environment (a simulator with UVM 1.2): top, environment, `uvm_tests/`, `uvm_sequence/` and its own `c_tests/` |

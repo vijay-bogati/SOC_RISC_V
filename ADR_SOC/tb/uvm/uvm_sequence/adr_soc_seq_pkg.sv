@@ -10,8 +10,8 @@
 //
 // adr_soc_debug_seq (test 'debug', with tb/uvm/c_tests/debug.c): the external debugger on the JTAG agent.
 // It makes exactly the same JTAG scans, in the same order and with the same timing, as the
-// Verilator bench's debugger in tb_top, so the debug test takes the same number of cycles on
-// both benches. Steps: TAP and DTM identity, debug module on, system bus access while the CPU
+// Verilator bench's debugger in tb_top (the test's total cycle count still differs a little
+// between the benches, which run different program builds). Steps: TAP and DTM identity, debug module on, system bus access while the CPU
 // runs, halt, register and CSR access, program buffer, a bad command and its error, resume,
 // then a reset of the SoC through the debug module. The program checks its side and reports.
 //
@@ -28,7 +28,7 @@
 // the USB host on the USB agent. When the device connects: bus reset, SOF, SETUP with 8 bytes,
 // OUT with 4 bytes to endpoint 1, then IN tokens to endpoint 1 until the device returns the 8
 // expected bytes, which it ACKs. The steps and gaps are those of the Verilator bench's host model
-// (adr_tb_usb_host), so the usb test takes the same number of cycles on both benches. The program
+// (adr_tb_usb_host), so the USB transfers take the same clocks on both benches. The program
 // learns the result from the device's status, so this sequence reports but does not fail a test.
 
 package adr_soc_seq_pkg;

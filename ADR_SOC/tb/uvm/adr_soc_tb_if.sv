@@ -14,7 +14,7 @@
 //   rst_n    low for ResetCycles system clocks, then high
 //   rtc      CLINT time base: one rising edge every 2**RtcDivBits system clocks
 //   cycle    rising edges of clk since reset; the environment's time base for the "[TB] RESULT"
-//            cycle count (compared with the Verilator bench) and the +max_cycles timeout
+//            cycle count (counted the same way as on the Verilator bench) and the +max_cycles timeout
 
 interface adr_soc_tb_if ();
   timeunit 1ns;      // time declarations come first in an interface (IEEE 1800)

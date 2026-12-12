@@ -7,6 +7,8 @@ ADR SoC I2C test
   PASS  I2C PRESCALE upper 16 bits read 0
   PASS  I2C STATUS unchanged by a write
   PASS  I2C device at 0x50 returns the byte written
+[TB] C PRINT: I2C sanity: one byte written to and read back from the device at 0x50  (cycle 119575)
+[TB] C PRINT: I2C DATA register read back 0x00000000000003c3  (cycle 120186)
   PASS  I2C no missed ACK on the transfer
   PASS  I2C STATUS back to idle after the transfer
   PASS  I2C DATA reads 0 once the byte is taken
@@ -25,6 +27,6 @@ ADR SoC I2C test
   PASS  I2C IRQ_STATUS clear at the end
 All checks passed
 
-[TB] RESULT: PASS (410673 cycles)
+[TB] RESULT: PASS (411604 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC_Release/tb/verilator/tb_top.sv:366: Verilog $finish
+- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish

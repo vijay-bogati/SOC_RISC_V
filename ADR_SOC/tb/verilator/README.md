@@ -4,7 +4,7 @@
 |---|---|
 | `tb_top.sv` | Simulation top: clock and reset, the JTAG debugger used by the `debug` test, end-of-test detection and the `[TOP] VERDICT` line |
 | `tb_adr_soc.sv` | The board: the chip, SPI and QSPI memory models, I2C device, OTP macro, USB host, loopbacks for UART1, GPIO, PWM and Ethernet |
-| `c_tests/` | One C program per test, the boot stub, start-up code, linker script and the test library |
+| `c_tests/` | One C program per test, the boot stub, start-up code and linker script; the tests use the common library in `tb/common/c_lib/` |
 
 Each C test runs on the CVA6 CPU, checks the hardware from software, and prints its result on
 UART0; the bench turns that into the verdict and the cycle count. The same bench also runs on Questa,

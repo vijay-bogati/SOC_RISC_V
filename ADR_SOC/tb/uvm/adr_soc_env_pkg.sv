@@ -10,7 +10,7 @@
 //
 // The C program on the CPU does the checking and reports on UART0. The end-of-test checker
 // prints that text and ends the test on EOT (pass) or NAK (fail), printing the same
-// "[TB] RESULT" line as the Verilator bench, so cycle counts can be compared.
+// "[TB] RESULT" line as the Verilator bench (each bench's counts are compared with its own baseline).
 //
 // Agents, one per pin group of the chip (interfaces and board wiring are in adr_soc_uvm_top):
 //   uart0  passive  the program's report, read by the end-of-test checker
@@ -41,7 +41,7 @@
 // coverage components; +no_cov leaves them out. Each prints its coverage at the end.
 //
 // C-UVM handshake: the program writes tagged words to system control SCRATCH0 (see adr_lib.h in
-// tb/uvm/c_tests). adr_soc_c_sync watches the system control APB slot, records the end-of-test
+// tb/common/c_lib). adr_soc_c_sync watches the system control APB slot, records the end-of-test
 // word and checkpoints, and passes requests to the test, which answers by writing SCRATCH1
 // through the HDL backdoor.
 //
@@ -202,6 +202,32 @@ package adr_soc_env_pkg;
     endfunction
   endclass
 
+  // Bench print from C (tb_print in tb/common/c_lib/adr_lib.c), on the UART0 slot: characters
+  // written to UART0's scratch offset 0x1C, which the UART ignores, ended by a 0. Each finished
+  // line is printed as "C PRINT: <message>". Needs the APB monitors (not with +no_fabric_mon).
+  class adr_soc_c_print extends uvm_subscriber #(adr_apb_item);
+    `uvm_component_utils(adr_soc_c_print)
+
+    localparam int unsigned MaxLength = 128;
+    string       line;
+    int unsigned lines;
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+    endfunction
+
+    function void write(adr_apb_item t);
+      if (!t.write || t.error || t.addr[11:0] != 12'h01C) return;
+      if (t.data[7:0] == 8'h00) begin
+        `uvm_info("C_PRINT", line, UVM_LOW)
+        lines++;
+        line = "";
+      end else if (line.len() < MaxLength) begin
+        line = {line, string'(t.data[7:0])};
+      end
+    endfunction
+  endclass
+
   `define ADR_GET_VIF(TYPE, NAME) \
     if (!uvm_config_db #(virtual TYPE)::get(this, "", `"NAME`", cfg.NAME)) \
       `uvm_fatal("NOVIF", `"NAME not set by the top module`")
@@ -224,6 +250,7 @@ package adr_soc_env_pkg;
     adr_axi_agent      axi [NumAxiPorts];
     adr_apb_agent      apb [NumApbSlots];
     adr_soc_c_sync     c_sync;
+    adr_soc_c_print    c_print;
     adr_uart_sb        uart0_sb, uart1_sb;
     adr_spi_sb         spi_sb, qspi_sb;
     adr_i2c_sb         i2c_sb;
@@ -250,6 +277,8 @@ package adr_soc_env_pkg;
       build_scoreboards();
       build_coverage();
       c_sync = adr_soc_c_sync::type_id::create("c_sync", this);
+      if (apb[adr_soc_pkg::SlotUart0] != null) c_print = adr_soc_c_print::type_id::create("c_print", this);
+      else `uvm_info("C_PRINT", "C prints off: they need the UART0 APB monitor (off with +no_fabric_mon)", UVM_LOW)
       if (!uvm_config_db #(string)::get(this, "", "c_sync_ack_path", c_sync.ack_path))
         `uvm_fatal("NOCFG", "c_sync_ack_path not set by adr_soc_probes")
     endfunction
@@ -475,6 +504,7 @@ package adr_soc_env_pkg;
       uvm_analysis_port #(adr_uart_item) uart1_in = cfg.loopback_uart1 ? uart1.mon.ap : uart1.rx_mon.ap;
       uart0.mon.ap.connect(eot.analysis_export);
       apb[adr_soc_pkg::SlotSys].mon.ap.connect(c_sync.analysis_export);
+      if (c_print != null) apb[adr_soc_pkg::SlotUart0].mon.ap.connect(c_print.analysis_export);
       if (uart0_sb != null) begin
         apb[adr_soc_pkg::SlotUart0].mon.ap.connect(uart0_sb.apb_export);
         uart0.mon.ap.connect(uart0_sb.tx_export);

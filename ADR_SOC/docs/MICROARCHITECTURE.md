@@ -383,8 +383,8 @@ In this configuration `DcacheFlushOnFence` is 0, so **`fence` and `fence.i` do n
 
 | Method | How | Use it for |
 |---|---|---|
-| Uncached alias | Add `0x1_0000_0000` to an SRAM or DDR4 address. It reaches the same memory, with no caching. `UNCACHED()` in `tb/verilator/c_tests/adr_lib.h` does this | Descriptors and DMA buffers. The buffer must only be read through the alias |
-| Invalidate | `dcache_invalidate()` in `tb/verilator/c_tests/adr_lib.h` writes 0 then 1 to CSR `0x7C1`, CVA6's data cache enable. Enabling the cache invalidates all of it | Large buffers that benefit from caching. Machine mode only, and it costs the whole cache |
+| Uncached alias | Add `0x1_0000_0000` to an SRAM or DDR4 address. It reaches the same memory, with no caching. `UNCACHED()` in `tb/common/c_lib/adr_lib.h` does this | Descriptors and DMA buffers. The buffer must only be read through the alias |
+| Invalidate | `dcache_invalidate()` in `tb/common/c_lib/adr_lib.h` writes 0 then 1 to CSR `0x7C1`, CVA6's data cache enable. Enabling the cache invalidates all of it | Large buffers that benefit from caching. Machine mode only, and it costs the whole cache |
 
 CPU writes are always safe for DMA to read, because the cache is write-through, but a write to an address leaves any cached line of its alias unchanged. Software must not mix both views of one buffer without invalidating. `fence` doesn't help, as noted above.
 
@@ -1084,7 +1084,7 @@ A real version needs an analog PHY for PCIe and MIPI, and bus masters that follo
 | `rtl/third_party_ip/` | Third-party IP, see `THIRD_PARTY.md` |
 | `sim/compat_fixes/` | Fixed copies of three third-party files, for the commercial simulators (Questa, VCS, Xcelium) |
 | `tb/verilator/c_tests/boot_rom.S`, `tb/verilator/c_tests/crt0.S`, `tb/verilator/c_tests/link.ld` | Boot stub, start-up code, linker script |
-| `tb/verilator/c_tests/adr_lib.c`, `tb/verilator/c_tests/adr_lib.h` | Test helpers, including `UNCACHED()` and `dcache_invalidate()` |
+| `tb/common/c_lib/` (`adr_lib.h/.c`, `adr_reg.h`, `adr_soc_map.h`) | Common C test library for both benches: one register API (`reg_write`/`reg_read` 8/16/32/64-bit, checks, polls), the SoC address map, reporting, interrupts, `UNCACHED()` and `dcache_invalidate()` |
 | `tb/verilator/c_tests/*.c` | One program per test, as listed in section 17 |
 | `tb/verilator/tb_top.sv`, `tb/verilator/tb_adr_soc.sv` | Simulation top, JTAG driver, device models, clocks, and the Ethernet and USB connections |
 | `tb/common/adr_tb_pkg.sv` | Testbench constants shared by both SoC benches |
