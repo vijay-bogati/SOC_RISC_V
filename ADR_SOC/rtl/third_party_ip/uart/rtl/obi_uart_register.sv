@@ -93,6 +93,8 @@ module obi_uart_register import obi_uart_pkg::*; #(
   assign reg_read_o.mcr = reg_q.MCR;
   assign reg_read_o.dll = reg_q.DLL;
   assign reg_read_o.dlm = reg_q.DLM;
+  assign reg_read_o.lsr = reg_q.LSR; // ADR fix B19
+  assign reg_read_o.msr = reg_q.MSR; // ADR fix B19
 
   //-- Internal updates to registers -------------------------------------------------------------
   always_comb begin : hw_update
@@ -279,6 +281,35 @@ module obi_uart_register import obi_uart_pkg::*; #(
 
           RegAddrDLM: begin
             rsp_data[RegWidth-1:0] = reg_q.DLM;
+          end
+
+          // ADR fix B30: DLAB only replaces the first two registers, as in a 16550; before, a read
+          // of any other register with DLAB set gave 0 and a bus error.
+          RegAddrISR: begin
+            rsp_data[RegWidth-1:0] = reg_write_i.isr;
+            reg_read_o.obi_read_isr  = 1'b1;
+          end
+
+          RegAddrLCR: begin
+            rsp_data[RegWidth-1:0] = reg_q.LCR;
+          end
+
+          RegAddrMCR: begin
+            rsp_data[RegWidth-1:0] = reg_q.MCR;
+          end
+
+          RegAddrLSR: begin
+            rsp_data[RegWidth-1:0] = reg_q.LSR;
+            reg_read_o.obi_read_lsr  = 1'b1;
+          end
+
+          RegAddrMSR: begin
+            rsp_data[RegWidth-1:0] = reg_q.MSR;
+            reg_d.MSR = reg_write_i.modem; // sticky bits cleared
+          end
+
+          RegAddrSPR: begin
+            rsp_data[RegWidth-1:0] = '0; // not implemented
           end
 
           default: begin

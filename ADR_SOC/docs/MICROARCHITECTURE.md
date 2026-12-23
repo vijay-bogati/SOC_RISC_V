@@ -35,7 +35,7 @@ The base is meant to grow into SoCs for these domains. The right-hand column is 
 
 ADR is a working base in simulation, not yet a chip:
 - **Digital only.** Analog parts (PHYs, SerDes, ADC, OTP macro, clock generation) are outside the SoC and modelled in the testbench.
-- **Simulation only.** Every block passes bring-up tests on Verilator. The full chip synthesizes with Yosys to generic gates; there is no timing, FPGA or silicon result yet. DDR4 uses a simulation model of LiteDRAM.
+- **Simulation only.** Every block passes bring-up tests on Verilator. The full chip synthesizes with Yosys to generic gates; there is no FPGA or silicon result yet. DDR4 uses a simulation model of LiteDRAM.
 - **Placeholders** for PCIe, MIPI and graphics mark where those blocks would go, outside the build.
 - **Limitations** to revisit before any derived design are tracked in `LIMITATIONS.md`.
 
@@ -201,7 +201,7 @@ Each target arbitrates between initiators round-robin, with no CPU priority.
 A UART register read takes about 8 clocks through this path (see `LIMITATIONS.md`).
 
 **Software rules for this bus:**
-- Use 32-bit, word-aligned accesses. Only the I2C path carries APB byte strobes. Every other block, including the PLIC, ignores them, so a byte or halfword write can change a whole register.
+- Use 32-bit, word-aligned accesses. Only the I2C and pin mux paths carry APB byte strobes. Every other block, including the PLIC, ignores them, so a byte or halfword write can change a whole register.
 - Our own blocks decode only the low address bits they need, so registers repeat within a slot. Don't rely on these aliases.
 - Reserved registers in our own blocks read as 0, and writes to them are ignored. Our blocks are always ready (no wait states) and never report an APB error, with two exceptions (also listed in appendix B):
   - USB device (`adr_usb`, slot 19): every access takes wait states, as it crosses to the USB clock and back (`pready` only in the wrapper's Done state), and `pslverr` carries the TL-UL `d_error` from the core. If `usb_clk_i` stops, the access never completes.
@@ -228,7 +228,7 @@ A UART register read takes about 8 clocks through this path (see `LIMITATIONS.md
 | CLINT | Stopped by an `axi_atop_filter` in front of the CLINT in `adr_core_complex`, with the same responses |
 | Debug memory | Stopped by an `axi_atop_filter` in front of `axi2mem` in `adr_debug`, with the same responses |
 
-Before 2026-11-15 the CLINT and debug memory had no filter: their front ends ignore `aw.atop`, so an atomic became a plain write of the operand and the R beat an AtomicLoad, Swap or Compare waits for never came, hanging the CPU. This was recorded as an exception (design behaviour missing from the specification, `LIMITATIONS.md` item 12) and fixed by the two filters. Software should still use atomics only on SRAM and DDR4: elsewhere they now fail with an error response, which the CPU does not trap on (section 4.3). The negative tests (`ADR_TEST_PLAN.pdf` NEG-06 to NEG-10) pass in the `amo` test.
+Before 2026-11-15 the CLINT and debug memory had no filter: their front ends ignore `aw.atop`, so an atomic became a plain write of the operand and the R beat an AtomicLoad, Swap or Compare waits for never came, hanging the CPU. This was recorded as an exception (design behaviour missing from the specification, `LIMITATIONS.md` item 12) and fixed by the two filters. Software should still use atomics only on SRAM and DDR4: elsewhere they now fail with an error response, which the CPU does not trap on (section 4.3). The negative tests (`ADR_TEST_PLAN.pdf` NEG-06 to NEG-10) pass in the `amo` test on Verilator (2026-11-18).
 
 ## 5. Clocks
 
@@ -325,6 +325,22 @@ Cause bits are only cleared by power-on reset or by writing 1, so they accumulat
 | Debug module state | All other peripheral registers |
 | SRAM contents (no reset, model only) | |
 | DDR4 contents and controller state (no reset) | |
+
+### 6.5 Reset domain crossings
+
+A signal crosses reset domains where a flip-flop in one domain feeds logic in a domain that is not reset at the same moment. Power-on reset also resets the system, so the cases that matter are a warm system reset while the power-on domain keeps running, and the clock-domain resets, released at different times. Listed from a review of the RTL on 2026-12-16 (review item G6); no reset-domain crossing tool has been run.
+
+| From | To | Signals | Risk | Handling | Checked by |
+|---|---|---|---|---|---|
+| System (watchdog, software reset) | Power-on: system control | Reset requests | A requester cleared by the reset drops its request before it is recorded | One clocked request output in `adr_sysctrl`; the cause is recorded from it (6.3) | `sys`, `timers`, `reset_traffic`; connectivity rows `rst_*` |
+| System: debug bus adapter (`i_debug_master`) | Power-on: debug module, system bus access | Grant, read data, response valid | A warm reset between the grant and the response of a system bus access clears the adapter, so no response comes: the debug module waits for ever with `sbbusy` set. Its `dmactive` input is not used by that state machine, so only power-on reset clears it | **None** (bug B21, `LIMITATIONS.md` item 117). Possible fix: drain this port before a warm reset, as for DDR4 | Not tested |
+| System: debug memory adapter (`axi2mem`) | Power-on: debug module memory | Request, write data | A warm reset during a CPU access to the debug memory aborts it; the debug module keeps its state | Accesses come from the CPU, which is reset at the same time | `debug` |
+| System: APB bridge | Power-on: system control, always-on timer | Select, enable, address, write data | A warm reset asserted during a write to a register that survives the reset could leave it corrupted (asynchronous assertion against the slave's clock edge) | None; software should not write these registers while a warm reset can happen (watchdog running) | Not tested |
+| Power-on: debug module | System: CPU | Halt request | A halt request held across a warm reset halts the CPU at its first instruction | Intended (halt on reset, RISC-V Debug) | Not tested; `debug` checks that the debug link survives the reset |
+| Power-on: always-on timer | System: PLIC | Interrupt | A pending interrupt stays pending across a warm reset | The PLIC gateway samples the level again after reset | Not tested; `misc` checks that the timer stays enabled through a reset |
+| System | Ethernet transmit and receive, USB clock domains | Domain resets (`rstgen` per clock in `adr_rst_gen`) | The two sides of an asynchronous FIFO leave reset at different times | Each side's reset is released on its own clock; `axis_async_fifo` and `tlul_fifo_async` are built for separate resets | `eth`, `usb`, `reset_traffic` |
+| System | None: DDR4 core | AXI port of the DDR4 controller | A transaction open in the DDR4 core answers an initiator that has been reset | Drain before a warm reset (6.2) | `reset_traffic`, `debug`, `sys`, `timers` |
+| JTAG `jtag_trst_ni` | Power-on: debug module | DMI requests | | Inside `dmi_jtag`, with its own synchronization | `debug` |
 
 ## 7. Power management
 
@@ -975,7 +991,7 @@ A new bus master also needs a crossbar initiator (`NumInitiators`), a new layout
 
 ## 17. Verification status
 
-These are bring-up checks, not full verification. For the current regression state, see `STATUS.md` and `results/summary_verilator.txt`. `README.md` lists the commands: `make regress` runs the regression, and `make sim` runs one test.
+These are bring-up checks, not full verification. For the current regression state, see `STATUS.md` and `results/summary_verilator.txt`. `README.md` lists the commands: `make regress` runs tests in parallel, and `make sim` runs one.
 
 | Test | Covers | Checks |
 |---|---|---|
@@ -997,7 +1013,8 @@ These are bring-up checks, not full verification. For the current regression sta
 
 - **Simulators:** proven on Verilator 5.020. Flows for Questa, VCS and Xcelium are provided; they compile three documented modified third-party files, with formal equivalence results in `THIRD_PARTY.md`.
 - **Pass rule:** a test passes on its C self-checks and the final verdict line. On another simulator, every test should also give the same cycle count as on Verilator.
-- **Not done:** RISC-V architecture tests, reference-model comparison, random traffic, and code coverage. A UVM environment is included in `tb/uvm/` for simulators with UVM 1.2, not validated in this release. See `LIMITATIONS.md` for the detailed gaps.
+- **Architecture tests:** riscv-arch-test on the RTL (Verilator, expected values from Spike), 2026-12-22: 382 of 415 pass, 14 fail (all floating-point divide or square root, `LIMITATIONS.md` item 118) and 19 are skipped (instructions this CPU version does not have, item 119).
+- **Not done:** instruction-by-instruction comparison with a reference model, and random traffic on the fabric. See `LIMITATIONS.md` for the detailed gaps.
 
 ## 18. Open items found while writing this document
 

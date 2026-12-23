@@ -38,6 +38,11 @@
 #define MB_BOOT_COUNT   0x300
 #define MB_FAILURES     0x308
 #define MB_REACHED      0x310
+#define MB_BOOT_GO      0x480   // boot pins 0: the debugger writes BOOT_GO_VALUE here to start the program
+#define MB_BOOT_CHECK   0x488   // boot_debug: a word the debugger writes over the system bus before go
+#define BOOT_GO_VALUE   0x60B007ADB0071E5DULL   // also in boot_rom.S and both benches
+#define BOOT_CHECK_VALUE 0xDB6C0DE5A1B2C3D4ULL
+#define BOOT_MAGIC      0x41445242U             // "ADRB", word 0 of a QSPI boot image (boot_rom.S)
 
 // Addresses that answer with a bus error.
 #define UNMAPPED_ADDR   0x40000000UL
@@ -98,11 +103,25 @@
 #define UART_SCR   0x1C
 #define UART_IER_RX_DATA  0x01
 #define UART_IER_THRE     0x02
+#define UART_IER_LINE     0x04   // receiver line status (errors, break)
+#define UART_IIR_ID_MASK  0x0F   // interrupt identification, bit 0 = no interrupt pending
+#define UART_IIR_LINE     0x06   // receiver line status
+#define UART_FCR_FIFO_EN  0x01
+#define UART_FCR_RX_RESET 0x02
+#define UART_FCR_TX_RESET 0x04
 #define UART_LCR_8N1      0x03
+#define UART_LCR_PARITY   0x08   // parity bit on
+#define UART_LCR_EVEN     0x10   // even parity (with UART_LCR_PARITY)
 #define UART_LCR_DLAB     0x80
 #define UART_LSR_DATA_READY 0x01
+#define UART_LSR_OVERRUN  0x02
+#define UART_LSR_PARITY   0x04
+#define UART_LSR_FRAMING  0x08
+#define UART_LSR_BREAK    0x10
+#define UART_LSR_ERRORS   0x1E   // overrun, parity, framing, break
 #define UART_LSR_THRE     0x20
 #define UART_LSR_TX_IDLE  0x40
+#define UART_LSR_FIFO_ERR 0x80   // an error byte is in the receive FIFO
 
 // ---------------------------------------------------------------------------
 // GPIO
@@ -268,9 +287,16 @@
 #define SYS_CAUSE_WATCHDOG 4U
 #define SYS_CAUSE_SOFTWARE 8U
 #define SYS_SOFT_RESET_KEY 0x52535421U
+#define SYS_CLK_UART1 (1U << 0)   // CLK_EN bits: each gates one peripheral's clock and APB slot
+#define SYS_CLK_SPI   (1U << 1)
+#define SYS_CLK_QSPI  (1U << 3)
+#define SYS_CLK_I2C   (1U << 4)
 #define SYS_CLK_PWM   (1U << 6)
 #define SYS_CLK_GPIO  (1U << 7)
 #define SYS_CLK_TIMER (1U << 8)
+#define SYS_CLK_AES   (1U << 9)
+#define SYS_CLK_ADC   (1U << 10)
+#define SYS_CLK_FREE  ((1U << 2) | (1U << 5))   // bits with no block behind them
 
 // ---------------------------------------------------------------------------
 // DMA (4 channels, 0x20 apart)
@@ -354,9 +380,12 @@
 #define ETH_ST_RX_BUSY  (1U << 3)
 #define ETH_ST_RX_DONE  (1U << 4)
 #define ETH_ST_RX_ERROR (1U << 5)
-#define ETH_ST_CLEAR    0x76U
+#define ETH_ST_BAD_FRAME (1U << 6)   // a received frame was dropped (bad FCS or a bad block)
+#define ETH_ST_TX_DROPPED (1U << 7)  // a frame to send was dropped (bus error, or over 4096 bytes)
+#define ETH_ST_CLEAR    0xF6U
 #define ETH_ST_BLOCK_LOCK (1U << 8)
 #define ETH_ST_HIGH_BER   (1U << 9)
+#define ETH_ST_LINK_GOOD  (1U << 10)
 
 // ---------------------------------------------------------------------------
 // USB device

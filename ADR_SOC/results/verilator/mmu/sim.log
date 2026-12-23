@@ -1,0 +1,24 @@
+
+ADR SoC supervisor mode and Sv39 test
+  PASS  M mode: satp accepts Sv39
+  PASS  S mode: satp has Sv39 and the root table
+  PASS  S mode: a 4 KiB page reads its physical page
+  PASS  S mode: a 4 KiB page takes a store
+  PASS  S mode: a store to a read-only page is a store page fault
+  PASS  S mode: the read-only page still reads
+  PASS  S mode: a load from an invalid page is a load page fault
+  PASS  S mode: a user page faults without SUM
+  PASS  S mode: with SUM the user page reads
+  PASS  S mode: after sfence.vma a changed entry is used
+  PASS  S mode: ecall returns to M mode
+  PASS  M mode: the S mode store reached the physical page
+  PASS  M mode: the read-only page is unchanged
+  PASS  M mode with MPRV: loads are translated as in S mode
+  PASS  U mode: a user page reads and writes
+  PASS  U mode: a supervisor page is a load page fault, ecall returns to M mode
+  PASS  M mode: translation off again
+All checks passed
+
+[TB] RESULT: PASS (305239 cycles)
+[TOP] VERDICT: PASS
+- tb/verilator/tb_top.sv:386: Verilog $finish

@@ -345,14 +345,34 @@ module tb_top;
     report("no DMI scan reported an error", status_errors == 0);
   endtask
 
+  // Boot pins 0 (test boot_debug): the CPU waits in the boot ROM. The debugger writes a check word
+  // into the mailbox over the system bus, reads it back, then writes the go word to start the program.
+  task automatic boot_debugger();
+    logic [63:0] value;
+    bit ok;
+    engine_tap_reset_request();
+    dmi_write(DmControl, CtrlActive);
+    sb_write(BootCheckAddr, BootCheckValue, ok);
+    report("debugger writes the check word while the CPU waits in the boot ROM", ok);
+    sb_read(BootCheckAddr, ok, value);
+    report("check word reads back over the system bus", ok && value === BootCheckValue);
+    sb_write(BootGoAddr, BootGoValue, ok);
+    report("debugger writes the go word", ok);
+  endtask
+
   initial begin
-    bit jtag_test;
-    jtag_test = $test$plusargs("jtag_test");
+    bit jtag_test, boot_debug;
+    jtag_test  = $test$plusargs("jtag_test");
+    boot_debug = $test$plusargs("boot_debug");
 
     repeat (ResetCycles) @(negedge clk);
     rst_n = 1'b1;
     jtag_trst_n = 1'b1;
 
+    if (boot_debug) begin
+      boot_debugger();
+      $display("[JTAG] %0d failed", failures);
+    end
     if (jtag_test) begin
       debugger_sequence();
       if (done === 1'b1) report("debugger sequence ended before the program did", 1'b0);

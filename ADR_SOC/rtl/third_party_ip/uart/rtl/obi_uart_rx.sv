@@ -84,6 +84,9 @@ module obi_uart_rx import obi_uart_pkg::*; #()
   // Stop Bit Check
   logic framing_err_q, framing_err_d;
   logic break_q, break_d;
+  // ADR fix B15/B16: the frame's verdict is taken from the stop bit sampled in this cycle
+  logic frame_break;    // data, parity and stop bits all 0: a break
+  logic rx_fifo_reset;  // ADR fix B18: receive FIFO reset requested this cycle
 
   ////////////////////////////////////////////////////////////////////////////////////////////////
   // Timing //
@@ -241,6 +244,9 @@ module obi_uart_rx import obi_uart_pkg::*; #()
     timing_load       = 1'b0;
     timing_offset     = 5'b00000;
 
+    frame_break   = 1'b0;
+    rx_fifo_reset = reg_read_i.fcr.fifo_en & reg_read_i.fcr.rx_fifo_rst;
+
     //--RHR-Combinational-------------------------------------------------------------------------
     fifo_clear = 1'b1;
     fifo_pop   = 1'b0;
@@ -273,14 +279,16 @@ module obi_uart_rx import obi_uart_pkg::*; #()
     end
 
     if (reg_read_i.obi_read_lsr) begin // Clear LSR
+      // ADR fix B17: the valid bits were 0, so reading LSR never cleared the error bits.
+      // An error found in the same cycle is written later in this block and wins.
       reg_write_o.overrun   = 1'b0;
       reg_write_o.par_err       = 1'b0;
       reg_write_o.frame_err     = 1'b0;
       reg_write_o.break_irq  = 1'b0;
-      reg_write_o.overrun_valid = 1'b0;
-      reg_write_o.par_valid     = 1'b0;
-      reg_write_o.frame_valid   = 1'b0;
-      reg_write_o.break_valid   = 1'b0;
+      reg_write_o.overrun_valid = 1'b1;
+      reg_write_o.par_valid     = 1'b1;
+      reg_write_o.frame_valid   = 1'b1;
+      reg_write_o.break_valid   = 1'b1;
       if (fifo_error_index_q == 4'b0000) begin
         reg_write_o.fifo_err       = 1'b0;
         reg_write_o.fifo_err_valid = 1'b1;
@@ -341,6 +349,9 @@ module obi_uart_rx import obi_uart_pkg::*; #()
         end
       end
     end
+    // ADR fix B15/B16: framing_err_q and break_q still hold the previous cycle's values here, so
+    // the byte written below and the next state use the values found in this cycle.
+    frame_break = stop_finish & ~break_d & (rsr_q == '0);
 
     //--------------------------------------------------------------------------------------------
     // State Transformation
@@ -359,10 +370,12 @@ module obi_uart_rx import obi_uart_pkg::*; #()
       end
 
       RXSTART: begin
+        parity_err_d = 1'b0; // ADR fix B27: a frame without parity kept the last parity verdict
         if (timing_bit_center_edge) begin
           if (~filtered_rxd_q) begin
             bitcount_d = 3'b000;
             rsr_d      = '0;
+            break_d    = 1'b0; // ADR fix B13: break_q reset to 1 and was never cleared
             state_d = RXDATA;
           end else begin
             state_d = RXIDLE;
@@ -388,11 +401,21 @@ module obi_uart_rx import obi_uart_pkg::*; #()
 
       RXSTOP: begin
         if (stop_finish) begin
-          if (framing_err_q) begin
+          if (frame_break) begin       // ADR fix B16: one zero byte per break
+            state_d = RXBREAK;
+          end else if (framing_err_d) begin // ADR fix B15: was framing_err_q, never set here
             state_d = RXRESYNCHRONIZE;
           end else begin
             state_d = RXIDLE;
           end
+        end
+      end
+
+      // ADR fix B16: after a break, wait for the line to return high (mark) before the next
+      // start bit, as a 16550 does; before, a long break gave a byte for every frame time.
+      RXBREAK: begin
+        if (sync_rxd) begin
+          state_d = RXIDLE;
         end
       end
 
@@ -421,19 +444,27 @@ module obi_uart_rx import obi_uart_pkg::*; #()
       reg_write_o.data_ready = write_init | ~fifo_empty | rhr_full_q;
 
       //--Write-FIFO-to-RHR-----------------------------------------------------------------------
-      if ((~rhr_full_q) & (~fifo_empty)) begin
+      if ((~rhr_full_q) & (~fifo_empty) & (~rx_fifo_reset)) begin
         reg_write_o.rhr      = fifo_data_o[7:0];
         reg_write_o.rhr_valid            = 1'b1;
         reg_write_o.data_ready           = 1'b1;
         rhr_full_d                       = 1'b1;
 
-        // If Fifo Enabled, always set LSR bits with the Data on top of the FIFO
-        reg_write_o.break_irq = fifo_data_o[8];
-        reg_write_o.frame_err    = fifo_data_o[9];
-        reg_write_o.par_err      = fifo_data_o[10];
-        reg_write_o.break_valid  = 1'b1;
-        reg_write_o.frame_valid  = 1'b1;
-        reg_write_o.par_valid    = 1'b1;
+        // The LSR error bits of the character now at the top of the FIFO. ADR fix B17: they are
+        // only set here, and cleared by reading LSR (16550); before, the next good character
+        // reaching the top cleared an error nobody had read.
+        if (fifo_data_o[8]) begin
+          reg_write_o.break_irq   = 1'b1;
+          reg_write_o.break_valid = 1'b1;
+        end
+        if (fifo_data_o[9]) begin
+          reg_write_o.frame_err   = 1'b1;
+          reg_write_o.frame_valid = 1'b1;
+        end
+        if (fifo_data_o[10]) begin
+          reg_write_o.par_err     = 1'b1;
+          reg_write_o.par_valid   = 1'b1;
+        end
         fifo_pop                 = 1'b1;
 
         if (4'b0000 != fifo_error_index_q) begin
@@ -455,14 +486,22 @@ module obi_uart_rx import obi_uart_pkg::*; #()
 
         reg_write_o.data_ready   = 1'b1; // Set Data Ready Bit
         reg_write_o.dr_valid     = 1'b1;
-        reg_write_o.par_err      = parity_err_q;
-        reg_write_o.frame_err    = framing_err_q;
-        break_interrupt          = & (~{break_q, rsr_q}); // All character bits 0 ?
-        reg_write_o.break_irq = break_interrupt;
-        reg_write_o.break_irq = 1'b1;
-        reg_write_o.break_valid  = 1'b1;
-        reg_write_o.par_valid    = 1'b1;
-        reg_write_o.frame_valid  = 1'b1;
+        // ADR fix B14: break_irq was then forced to 1, so every byte set the break bit.
+        // ADR fix B15: framing error and break from this cycle's stop bit (framing_err_d, break_d).
+        // ADR fix B17: error bits are only set here and cleared by reading LSR.
+        break_interrupt          = frame_break;
+        if (parity_err_q) begin
+          reg_write_o.par_err     = 1'b1;
+          reg_write_o.par_valid   = 1'b1;
+        end
+        if (framing_err_d) begin
+          reg_write_o.frame_err   = 1'b1;
+          reg_write_o.frame_valid = 1'b1;
+        end
+        if (break_interrupt) begin
+          reg_write_o.break_irq   = 1'b1;
+          reg_write_o.break_valid = 1'b1;
+        end
       end
 
     end
@@ -481,6 +520,14 @@ module obi_uart_rx import obi_uart_pkg::*; #()
         fifo_clear                  = 1'b1;
         reg_write_o.fifo_rst        = 1'b0;
         reg_write_o.fifo_rst_valid  = 1'b1;
+        // ADR fix B18: the holding register is the top of the 16550's FIFO, so it is emptied as
+        // well; before, data ready stayed 1 and the old byte was read next.
+        rhr_full_d                  = 1'b0;
+        reg_write_o.data_ready      = 1'b0;
+        reg_write_o.dr_valid        = 1'b1;
+        fifo_error_index_d          = '0;
+        reg_write_o.fifo_err        = 1'b0;
+        reg_write_o.fifo_err_valid  = 1'b1;
       end
       //------------------------------------------------------------------------------------------
       // FIFO trigger_o Output
@@ -493,7 +540,9 @@ module obi_uart_rx import obi_uart_pkg::*; #()
         default: tl_characters = 4'b0001;
       endcase
 
-      if (tl_characters <= fifo_usage) begin
+      // ADR fix B24: the character waiting in RHR is outside the FIFO; count it too, so a
+      // trigger level of 1 fires on the first character, as in the 16550.
+      if (5'(tl_characters) <= 5'(fifo_usage) + 5'(rhr_full_q)) begin
         trigger_o = 1'b1;
       end
       //------------------------------------------------------------------------------------------
@@ -505,10 +554,11 @@ module obi_uart_rx import obi_uart_pkg::*; #()
           reg_write_o.overrun_valid = 1'b1;
         end else begin
           fifo_push       = 1'b1;
-          break_interrupt = & (~{break_q, rsr_q}); // Interrupt if all character bits are 0s
-          fifo_data_i     = {parity_err_q, framing_err_q, break_interrupt, rsr_q}; // 11 Bits
+          // ADR fix B13/B15: break and framing error from this cycle's stop bit
+          break_interrupt = frame_break;
+          fifo_data_i     = {parity_err_q, framing_err_d, break_interrupt, rsr_q}; // 11 Bits
 
-          if (parity_err_q | framing_err_q | break_interrupt) begin
+          if (parity_err_q | framing_err_d | break_interrupt) begin
             fifo_error_index_d         = fifo_usage;
             reg_write_o.fifo_err       = 1'b1;
             reg_write_o.fifo_err_valid = 1'b1;

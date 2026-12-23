@@ -624,7 +624,25 @@ module fpnew_fma #(
   assign regular_status.NV = 1'b0; // only valid cases are handled in regular path
   assign regular_status.DZ = 1'b0; // no divisions
   assign regular_status.OF = of_before_round | of_after_round;   // rounding can introduce overflow
-  assign regular_status.UF = uf_after_round & regular_status.NX; // only inexact results raise UF
+  // ADR fix B23: IEEE 754 tininess after rounding means rounding with an unbounded exponent range,
+  // which for a subnormal-range result keeps one more bit than the subnormal format. The result is
+  // not tiny only if that finer rounding also carries up to the smallest normal number: all
+  // mantissa bits and the round bit are ones, and the rounding mode rounds up on the bits below.
+  logic fine_round_bit, fine_sticky_bit, fine_round_up, fine_carry;
+  assign fine_round_bit  = sum_sticky_bits[2*PRECISION_BITS+2];
+  assign fine_sticky_bit = (| sum_sticky_bits[2*PRECISION_BITS+1:0]) | sticky_before_add_q;
+  always_comb begin : fine_rounding_decision
+    unique case (rnd_mode_q)
+      fpnew_pkg::RNE: fine_round_up = fine_round_bit;   // the finer LSB (round bit) is 1: ties go up
+      fpnew_pkg::RTZ: fine_round_up = 1'b0;
+      fpnew_pkg::RDN: fine_round_up = (fine_round_bit | fine_sticky_bit) &  pre_round_sign;
+      fpnew_pkg::RUP: fine_round_up = (fine_round_bit | fine_sticky_bit) & ~pre_round_sign;
+      fpnew_pkg::RMM: fine_round_up = fine_round_bit;
+      default:        fine_round_up = 1'b0;             // ROD is not a RISC-V mode
+    endcase
+  end
+  assign fine_carry = (&pre_round_mantissa) & final_mantissa[0] & fine_round_up;
+  assign regular_status.UF = uf_before_round & ~fine_carry & regular_status.NX; // ADR fix B23
   assign regular_status.NX = (| round_sticky_bits) | of_before_round | of_after_round;
 
   // Final results for output pipeline

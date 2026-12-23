@@ -70,9 +70,13 @@ module adr_soc_probes;
   end
 
   // ---- APB slots ----
+  // The response is taken where the APB bridge receives it, after its clock-gate override: a slot
+  // whose clock is off answers PREADY with PSLVERR at once, while the block's own PREADY, which
+  // may be a flip-flop, does not move. So the monitor checks the handshake the bridge completes.
   adr_apb_if i_apb_if [NumApbSlots] (.clk(clk), .rst_n(sys_rst_n));
   for (genvar slot = 0; slot < NumApbSlots; slot++) begin : g_apb_probe
-    `ADR_APB_PROBE(i_apb_if[slot], adr_soc_top.apb_req[slot], adr_soc_top.apb_resp[slot])
+    `ADR_APB_PROBE(i_apb_if[slot], adr_soc_top.apb_req[slot],
+                   adr_soc_top.i_interconnect.i_apb_bridge.apb_resp_gated[slot])
     initial uvm_config_db #(virtual adr_apb_if)::set(null, Env, $sformatf("apb_vif_%0d", slot),
                                                       i_apb_if[slot]);
   end

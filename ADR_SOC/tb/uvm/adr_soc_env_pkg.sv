@@ -155,8 +155,16 @@ package adr_soc_env_pkg;
     endfunction
   endclass
 
+  // One program request: its code (bits 15:0 of the request word) and the 32-bit argument the
+  // program wrote to SCRATCH1 just before it.
+  typedef struct {
+    logic [15:0] code;
+    logic [31:0] arg;
+  } adr_soc_request_t;
+
   // The C-UVM handshake, on the system control slot. Words written to SCRATCH0 (offset 0x10):
-  // bits 31:24 0xC5, bits 23:16 the event, bits 15:0 its argument.
+  // bits 31:24 0xC5, bits 23:16 the event, bits 15:0 its argument. A request's 32-bit argument
+  // is the program's last write to SCRATCH1 (offset 0x14) before it.
   class adr_soc_c_sync extends uvm_subscriber #(adr_apb_item);
     `uvm_component_utils(adr_soc_c_sync)
 
@@ -164,10 +172,12 @@ package adr_soc_env_pkg;
     localparam logic [7:0] EventEnd = 8'd1, EventCheckpoint = 8'd2, EventRequest = 8'd3;
 
     string                  ack_path;      // HDL path of SCRATCH1, set by adr_soc_probes
+    string                  reply_path;    // HDL path of SCRATCH0 (from ack_path)
     bit                     end_seen;
     int unsigned            end_failures;  // failed checks, as the program counted them
     int unsigned            checkpoints;
-    mailbox #(int unsigned) requests = new();
+    logic [31:0]            arg;           // last program write to SCRATCH1
+    mailbox #(adr_soc_request_t) requests = new();
 
     function new(string name, uvm_component parent);
       super.new(name, parent);
@@ -175,6 +185,7 @@ package adr_soc_env_pkg;
 
     function void write(adr_apb_item t);
       logic [31:0] word = t.data;
+      if (t.write && t.addr[11:0] == 12'h014) arg = word;
       if (!t.write || t.addr[11:0] != 12'h010 || word[31:24] != Tag) return;
       case (word[23:16])
         EventEnd: begin
@@ -187,16 +198,23 @@ package adr_soc_env_pkg;
           `uvm_info("C_SYNC", $sformatf("program checkpoint %0d", word[15:0]), UVM_MEDIUM)
         end
         EventRequest: begin
-          `uvm_info("C_SYNC", $sformatf("program request %0d", word[15:0]), UVM_MEDIUM)
-          void'(requests.try_put(word[15:0]));
+          adr_soc_request_t r;
+          r.code = word[15:0];
+          r.arg  = arg;
+          `uvm_info("C_SYNC", $sformatf("program request %h, argument %h", r.code, r.arg), UVM_HIGH)
+          void'(requests.try_put(r));
         end
         default: `uvm_error("C_SYNC", $sformatf("unknown handshake word %h", word))
       endcase
     endfunction
 
-    // Tells the program its request is done: the request word goes into SCRATCH1.
-    function void acknowledge(int unsigned code);
+    // Tells the program its request is done: the reply goes into SCRATCH0, then the request word
+    // into SCRATCH1, which the program waits for before it reads the reply.
+    function void acknowledge(int unsigned code, logic [31:0] reply = '0);
       uvm_hdl_data_t word = {Tag, EventRequest, code[15:0]};
+      if (reply_path == "") reply_path = {ack_path.substr(0, ack_path.len() - 4), "[0]"};
+      if (!uvm_hdl_deposit(reply_path, reply))
+        `uvm_error("C_SYNC", {"could not write the reply into ", reply_path})
       if (!uvm_hdl_deposit(ack_path, word))
         `uvm_error("C_SYNC", {"could not write the acknowledge into ", ack_path})
     endfunction
@@ -228,6 +246,240 @@ package adr_soc_env_pkg;
     endfunction
   endclass
 
+  // The board's devices, played by the VIP when a loopback is off (review H6). The program asks
+  // for them through the handshake (board_req in tb/common/c_lib/adr_lib.h); request codes 0x10
+  // and up, with the program's loopback set in bits 15:12 of the code. serve() returns the reply.
+  //   0x10 UART1_SEND  the UART1 agent sends byte arg[7:0] to the chip; replies when it is sent
+  //   0x11 UART1_SEEN  bytes the UART1 monitor has seen the chip send
+  //   0x13 UART1_BIT_TIME the UART1 agent and scoreboard use arg clocks per bit from now on
+  //                    (16 x the divisor the program sets); replies with it
+  //   0x20 GPIO_DRIVE  GPIO inputs 15-0 (where nothing loops back) = arg[15:0]
+  //   0x21 GPIO_SAMPLE bits 15:0 pads driven high (out & dir); bits 23:16 pads 0-7 that changed
+  //                    since the last sample
+  //   0x30 PWM_LEVEL   bits 7:0 PWM outputs now; bits 15:8 outputs that rose since the last one
+  //   0x31 PWM_MEASURE the next full period on channel arg: high time in parts per 1000, or
+  //                    0xFFFF if none comes within MeasureWait clocks
+  //   0x40 ETH_SEND    the Ethernet driver sends a frame of arg[19:8] bytes, byte i = arg[7:0] + 7i
+  //   0x41 ETH_LAST_TX frame number arg[31:20] (from 1) sent by the chip, once it has come:
+  //                    bit 0 it came, bit 1 FCS good, bit 2 bytes are the pattern (seed arg[7:0],
+  //                    arg[19:8] bytes) then zeros, bits 31:16 its length without the FCS
+  `uvm_analysis_imp_decl(_board_uart1)
+  `uvm_analysis_imp_decl(_board_pwm)
+  `uvm_analysis_imp_decl(_board_eth)
+
+  class adr_soc_board extends uvm_component;
+    `uvm_component_utils(adr_soc_board)
+
+    localparam int unsigned MeasureWait = 200_000;  // clocks
+    localparam logic [11:0] Uart1Send = 12'h010, Uart1Seen = 12'h011, Uart1SendErr = 12'h012,
+                            GpioDrive = 12'h020, GpioSample = 12'h021, PwmLevel = 12'h030,
+                            PwmMeasure = 12'h031, EthSend = 12'h040, EthLastTx = 12'h041,
+                            EthSendErr = 12'h042, Uart1BitTime = 12'h013;
+
+    uvm_analysis_imp_board_uart1 #(adr_uart_item, adr_soc_board) uart1_export;
+    uvm_analysis_imp_board_pwm   #(adr_pwm_item,  adr_soc_board) pwm_export;
+    uvm_analysis_imp_board_eth   #(adr_eth_item,  adr_soc_board) eth_export;
+
+    adr_soc_env_config cfg;
+    adr_uart_agent     uart1;
+    adr_uart_sb        uart1_sb;         // null when the scoreboard is not built
+    adr_gpio_agent     gpio;
+    adr_eth_agent      eth;
+
+    int unsigned uart1_bytes;            // bytes the chip sent on UART1
+    int unsigned pwm_periods [8];        // full periods measured per channel
+    adr_pwm_item pwm_last [8];
+    logic [7:0]  pwm_rose;               // since the last PWM_LEVEL
+    logic [7:0]  pads_changed;           // pads 0-7, since the last GPIO_SAMPLE
+    adr_eth_item eth_frames [$];         // frames the chip sent, in order
+    int unsigned requests;
+
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+      uart1_export = new("uart1_export", this);
+      pwm_export   = new("pwm_export", this);
+      eth_export   = new("eth_export", this);
+    endfunction
+
+    function void write_board_uart1(adr_uart_item t);
+      uart1_bytes++;
+    endfunction
+
+    function void write_board_pwm(adr_pwm_item t);
+      pwm_last[t.channel] = t;
+      pwm_periods[t.channel]++;
+    endfunction
+
+    function void write_board_eth(adr_eth_item t);
+      eth_frames.push_back(t);
+    endfunction
+
+    // Pads driven high: 1 only where both out and dir are 1 (X counts as 0).
+    function logic [15:0] pads();
+      logic [15:0] p;
+      for (int i = 0; i < 16; i++) p[i] = (cfg.gpio_vif.out[i] === 1'b1) && (cfg.gpio_vif.dir[i] === 1'b1);
+      return p;
+    endfunction
+
+    // Pad changes and PWM rises between requests.
+    task run_phase(uvm_phase phase);
+      logic [7:0] last_pads = '0, last_pwm = '0;
+      pads_changed = '0;
+      pwm_rose     = '0;
+      forever begin
+        logic [7:0] p, w;
+        @(cfg.gpio_vif.out or cfg.gpio_vif.dir or cfg.pwm_vif.pwm);
+        #0;
+        p = pads()[7:0];
+        for (int i = 0; i < 8; i++) w[i] = cfg.pwm_vif.pwm[i] === 1'b1;
+        pads_changed |= p ^ last_pads;
+        pwm_rose     |= w & ~last_pwm;
+        last_pads = p;
+        last_pwm  = w;
+      end
+    endtask
+
+    task wait_clocks(int unsigned n);
+      repeat (n) @(cfg.tb_vif.mon_cb);
+    endtask
+
+    // The program's loopback set must be the bench's, or the program and the board disagree.
+    function void check_loopbacks(logic [3:0] program_set);
+      logic [3:0] bench_set = {cfg.loopback_eth, cfg.loopback_pwm, cfg.loopback_gpio, cfg.loopback_uart1};
+      if (program_set !== bench_set)
+        `uvm_fatal("BOARD", $sformatf({"the program was built for loopbacks %b (eth pwm gpio uart1) but the bench ",
+                                       "has %b: build and run with the same LOOPBACK"}, program_set, bench_set))
+    endfunction
+
+    task serve(logic [15:0] code, logic [31:0] arg, output logic [31:0] reply);
+      reply = '0;
+      requests++;
+      check_loopbacks(code[15:12]);
+      case (code[11:0])
+        Uart1Send: begin
+          adr_uart_send_seq seq = adr_uart_send_seq::type_id::create("uart1_send");
+          seq.bytes.push_back(arg[7:0]);
+          seq.start(uart1.sqr);
+        end
+        Uart1SendErr: begin  // arg: byte, error kind 9:8 (1 parity, 2 framing, 3 break), parity 11:10
+          adr_uart_send_seq seq = adr_uart_send_seq::type_id::create("uart1_send_err");
+          seq.bytes.push_back(arg[7:0]);
+          seq.bad_parity  = arg[9:8] == 2'd1;
+          seq.bad_stop    = arg[9:8] == 2'd2;
+          seq.break_frame = arg[9:8] == 2'd3;
+          uart1.cfg.parity = arg[11:10];   // the driver and the monitors use it for this byte
+          seq.start(uart1.sqr);
+          wait_clocks(uart1.cfg.cycles_per_bit);  // past the monitor's stop bit check
+          uart1.cfg.parity = 0;
+        end
+        Uart1BitTime: begin
+          if (arg < 32'd8 || arg > 32'd1_048_560)
+            `uvm_error("BOARD", $sformatf("UART1_BIT_TIME %0d clocks per bit is out of range", arg))
+          else begin
+            uart1.cfg.cycles_per_bit = arg;
+            if (uart1_sb != null) uart1_sb.monitor_cycles_per_bit = arg;
+            reply = arg;
+          end
+        end
+        Uart1Seen: begin
+          wait_clocks(2 * uart1.cfg.cycles_per_bit);  // the monitor reports a byte after its stop bit
+          reply = uart1_bytes;
+        end
+        GpioDrive: begin
+          adr_gpio_drive_seq seq = adr_gpio_drive_seq::type_id::create("gpio_drive");
+          seq.in = arg[15:0];
+          seq.start(gpio.sqr);
+        end
+        GpioSample: begin
+          reply = {8'h0, pads_changed, pads()};
+          pads_changed = '0;
+        end
+        PwmLevel: begin
+          for (int i = 0; i < 8; i++) reply[i] = cfg.pwm_vif.pwm[i] === 1'b1;
+          reply[15:8] = pwm_rose;
+          pwm_rose = '0;
+        end
+        PwmMeasure: begin
+          int unsigned ch = arg[2:0];
+          int unsigned start = pwm_periods[ch];
+          reply = 32'hFFFF;
+          // The outer fork keeps 'disable fork' to these two waits: without it, it would also kill
+          // every other process the caller forked, such as a test's background debugger sequence.
+          fork begin
+            fork
+              wait (pwm_periods[ch] != start);
+              wait_clocks(MeasureWait);
+            join_any
+            disable fork;
+          end join
+          if (pwm_periods[ch] != start && pwm_last[ch].period > 0)
+            reply = int'(pwm_last[ch].high * 1000.0 / pwm_last[ch].period + 0.5);
+        end
+        EthSend: begin
+          adr_eth_frame_seq seq = adr_eth_frame_seq::type_id::create("eth_send");
+          for (int i = 0; i < int'(arg[19:8]); i++) seq.bytes.push_back(arg[7:0] + 8'(7 * i));
+          seq.start(eth.sqr);
+        end
+        EthSendErr: begin  // arg: seed, length 19:8, error kind 23:20 (adr_lib.h ETH_ERR_*)
+          adr_eth_frame_seq seq = adr_eth_frame_seq::type_id::create("eth_send_err");
+          case (arg[23:20])
+            4'd1: begin
+              seq.bad_fcs = 1'b1;
+              eth.cfg.bad_fcs_expected++;
+            end
+            4'd2: begin  // the monitor loses the block's 8 bytes, so it also sees a bad FCS
+              seq.bad_sync_in_frame = 1'b1;
+              eth.cfg.bad_sync_expected++;
+              eth.cfg.bad_fcs_expected++;
+            end
+            4'd3: begin
+              seq.bad_sync_blocks = arg[19:8];
+              eth.cfg.bad_sync_expected += arg[19:8];
+            end
+            4'd4: begin
+              seq.no_pad = 1'b1;
+              eth.cfg.runt_expected++;
+            end
+            4'd5: begin  // as kind 2, on data block 3, inside the frame
+              seq.bad_sync_in_frame = 1'b1;
+              seq.bad_sync_block    = 3;
+              eth.cfg.bad_sync_expected++;
+              eth.cfg.bad_fcs_expected++;
+            end
+            default: `uvm_error("BOARD", $sformatf("unknown Ethernet error kind %0d", arg[23:20]))
+          endcase
+          if (arg[23:20] != 4'd3)
+            for (int i = 0; i < int'(arg[19:8]); i++) seq.bytes.push_back(arg[7:0] + 8'(7 * i));
+          seq.start(eth.sqr);
+        end
+        EthLastTx: begin
+          int unsigned n = arg[31:20];
+          fork begin  // isolates 'disable fork', as in PwmMeasure
+            fork
+              wait (eth_frames.size() >= n);
+              wait_clocks(MeasureWait);
+            join_any
+            disable fork;
+          end join
+          if (n != 0 && eth_frames.size() >= n) begin
+            adr_eth_item fr = eth_frames[n - 1];
+            int unsigned len = fr.bytes.size() - 4;
+            bit data_ok = 1'b1;
+            for (int i = 0; i < int'(len); i++)
+              if (fr.bytes[i] !== (i < int'(arg[19:8]) ? arg[7:0] + 8'(7 * i) : 8'h00)) data_ok = 1'b0;
+            reply = {16'(len), 13'h0, data_ok, fr.fcs_ok, 1'b1};
+          end
+        end
+        default: `uvm_error("BOARD", $sformatf("unknown board request %h", code))
+      endcase
+      `uvm_info("BOARD", $sformatf("request %h argument %h reply %h", code, arg, reply), UVM_HIGH)
+    endtask
+
+    function void report_phase(uvm_phase phase);
+      if (requests != 0) `uvm_info("BOARD", $sformatf("%0d board requests served", requests), UVM_LOW)
+    endfunction
+  endclass
+
   `define ADR_GET_VIF(TYPE, NAME) \
     if (!uvm_config_db #(virtual TYPE)::get(this, "", `"NAME`", cfg.NAME)) \
       `uvm_fatal("NOVIF", `"NAME not set by the top module`")
@@ -250,6 +502,7 @@ package adr_soc_env_pkg;
     adr_axi_agent      axi [NumAxiPorts];
     adr_apb_agent      apb [NumApbSlots];
     adr_soc_c_sync     c_sync;
+    adr_soc_board      board;
     adr_soc_c_print    c_print;
     adr_uart_sb        uart0_sb, uart1_sb;
     adr_spi_sb         spi_sb, qspi_sb;
@@ -277,6 +530,8 @@ package adr_soc_env_pkg;
       build_scoreboards();
       build_coverage();
       c_sync = adr_soc_c_sync::type_id::create("c_sync", this);
+      board  = adr_soc_board::type_id::create("board", this);
+      board.cfg = cfg;
       if (apb[adr_soc_pkg::SlotUart0] != null) c_print = adr_soc_c_print::type_id::create("c_print", this);
       else `uvm_info("C_PRINT", "C prints off: they need the UART0 APB monitor (off with +no_fabric_mon)", UVM_LOW)
       if (!uvm_config_db #(string)::get(this, "", "c_sync_ack_path", c_sync.ack_path))
@@ -314,15 +569,15 @@ package adr_soc_env_pkg;
       string old_arg;
       string args[$];
       if ($value$plusargs("no_loopback=%s", old_arg) || $value$plusargs("loopback=%s", old_arg))
-        `uvm_fatal("ARGS", "use +loopback_uart1, +loopback_gpio, +loopback_pwm, +loopback_eth or +loopback_all; loopbacks are off by default")
+        `uvm_fatal("ARGS", "use +loopback_uart1, +loopback_gpio, +loopback_pwm, +loopback_eth or +loopback_none; loopbacks are off by default")
       uvm_cmdline_processor::get_inst().get_plusargs(args);
       foreach (args[i]) begin
         string name;
         if (args[i].len() <= 10 || args[i].substr(0, 9) != "+loopback_") continue;
         name = args[i].substr(10, args[i].len() - 1);
-        if (!(name inside {"uart1", "gpio", "pwm", "eth", "all"}))
+        if (!(name inside {"uart1", "gpio", "pwm", "eth", "none", "all"}))
           `uvm_fatal("ARGS", {"unknown loopback argument ", args[i],
-                              " (use +loopback_uart1, +loopback_gpio, +loopback_pwm, +loopback_eth or +loopback_all)"})
+                              " (use +loopback_uart1, +loopback_gpio, +loopback_pwm, +loopback_eth or +loopback_none)"})
       end
       cfg.loopback_uart1 = all || $test$plusargs("loopback_uart1");
       cfg.loopback_gpio  = all || $test$plusargs("loopback_gpio");
@@ -385,6 +640,7 @@ package adr_soc_env_pkg;
       i2c_cfg.device_addr = I2cDeviceAddr;
       // +i2c_stretch_ns=<n>: the I2C slave stretches SCL by n ns once per byte (default 0: never)
       void'($value$plusargs("i2c_stretch_ns=%d", i2c_cfg.stretch_ns));
+      void'($value$plusargs("i2c_nack_byte=%d", i2c_cfg.nack_byte));
       if (i2c_cfg.stretch_ns != 0)
         `uvm_info("I2C", $sformatf("slave clock stretching: %0d ns per byte", i2c_cfg.stretch_ns), UVM_LOW)
       uvm_config_db #(adr_i2c_config)::set(this, "i2c", "cfg", i2c_cfg);
@@ -503,6 +759,13 @@ package adr_soc_env_pkg;
       // The bytes into the chip on UART1: its rx monitor, or tx itself when looped back.
       uvm_analysis_port #(adr_uart_item) uart1_in = cfg.loopback_uart1 ? uart1.mon.ap : uart1.rx_mon.ap;
       uart0.mon.ap.connect(eot.analysis_export);
+      board.uart1 = uart1;
+      board.uart1_sb = uart1_sb;
+      board.gpio  = gpio;
+      board.eth   = eth;
+      uart1.mon.ap.connect(board.uart1_export);
+      pwm.mon.ap.connect(board.pwm_export);
+      eth.mon.ap.connect(board.eth_export);
       apb[adr_soc_pkg::SlotSys].mon.ap.connect(c_sync.analysis_export);
       if (c_print != null) apb[adr_soc_pkg::SlotUart0].mon.ap.connect(c_print.analysis_export);
       if (uart0_sb != null) begin
@@ -528,12 +791,43 @@ package adr_soc_env_pkg;
       end
     endfunction
 
-    // One line per crossbar port, and one for the APB slots that saw traffic.
+    // Self-check of the VIP's CRC functions against published values (review G5).
+    function void start_of_simulation_phase(uvm_phase phase);
+      string msg;
+      if (eth_vip_selftest(msg)) `uvm_info("VIP_CHECK", {"Ethernet: ", msg}, UVM_LOW)
+      else `uvm_error("VIP_CHECK", {"Ethernet: ", msg})
+      if (usb_vip_selftest(msg)) `uvm_info("VIP_CHECK", {"USB: ", msg}, UVM_LOW)
+      else `uvm_error("VIP_CHECK", {"USB: ", msg})
+      load_qspi_image();
+    endfunction
+
+    // Boot pins 1 (test boot_qspi): +qspi_image=<file> (byte-per-line hex, scripts/mk_flash_image.py)
+    // preloads the QSPI agent's memory, which the boot ROM copies to SRAM.
+    function void load_qspi_image();
+      string       image;
+      logic [7:0]  bytes[65536];
+      int unsigned n = 0;
+      if (!$value$plusargs("qspi_image=%s", image)) return;
+      foreach (bytes[i]) bytes[i] = 8'hxx;
+      $readmemh(image, bytes);
+      foreach (bytes[i])
+        if (!$isunknown(bytes[i])) begin
+          qspi.drv.poke(24'(i), bytes[i]);
+          n++;
+        end
+      if (n == 0) `uvm_error("BOARD", {"QSPI image is empty or missing: ", image})
+      else `uvm_info("BOARD", $sformatf("QSPI flash preloaded with %0d bytes from %s", n, image), UVM_LOW)
+    endfunction
+
+    // Two lines per crossbar port (transactions, performance), and one for the APB slots that saw
+    // traffic.
     function void report_phase(uvm_phase phase);
       string slots = "";
       foreach (axi[i])
-        if (axi[i] != null)
+        if (axi[i] != null) begin
           `uvm_info("FABRIC", {axi[i].cfg.port_name, ": ", axi[i].mon.summary()}, UVM_LOW)
+          `uvm_info("PERF", {axi[i].cfg.port_name, ": ", axi[i].mon.perf_summary()}, UVM_LOW)
+        end
       foreach (apb[i])
         if (apb[i] != null && apb[i].mon.reads + apb[i].mon.writes > 0)
           slots = {slots, $sformatf(" %s %0d/%0d", ApbSlotNames[i], apb[i].mon.reads, apb[i].mon.writes)};

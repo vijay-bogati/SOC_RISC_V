@@ -24,6 +24,13 @@ interface adr_soc_tb_if ();
 
   logic clk = 1'b0, eth_clk = 1'b0, usb_clk = 1'b0;
   logic rst_n = 1'b0;
+  // Test sba_reset (bug B21): set by the test to hold the debugger's bus read responses until the
+  // next system reset (adr_soc_uvm_top). Cleared by adr_soc_uvm_top when that reset comes.
+  logic sba_hold = 1'b0;
+  // Test reset_drain: sba_delay holds the same responses only until a little after the warm reset
+  // starts to drain; ddr_stuck makes the DDR4 port never report idle until the next system reset.
+  logic sba_delay = 1'b0;
+  logic ddr_stuck = 1'b0;
   always #(ClkHalfPeriod) clk = ~clk;
   always #(EthHalfPeriod) eth_clk = ~eth_clk;
   always #(UsbHalfPeriod) usb_clk = ~usb_clk;

@@ -44,6 +44,11 @@ module axi_res_tbl #(
                 tbl_d[i] = set_addr_i;
             end else if (clr && tbl_q[i] == clr_addr_i) begin
                 tbl_d[i] = '0;
+            end else if (check_gnt_o && !check_res_o && i == check_id_i) begin
+                // ADR fix B33: a store-conditional that fails also ends the reservation of its ID (RISC-V A extension:
+                // any SC invalidates it). Not on success: the check repeats until the write is accepted, and the
+                // write then clears the address.
+                tbl_d[i] = '0;
             end
         end
     end endgenerate

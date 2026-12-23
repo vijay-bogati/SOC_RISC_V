@@ -1,7 +1,7 @@
 /***************************************************************
  Project name                  : ADR SoC
  File Name                     : adr_soc_seq_pkg.sv
- Module/class Name             : adr_soc_seq_pkg, adr_soc_debug_seq, adr_soc_sba_seq, adr_soc_usb_host_seq
+ Module/class Name             : adr_soc_seq_pkg, adr_soc_debug_seq, adr_soc_sba_seq, adr_soc_sba_load_seq, adr_soc_ndmreset_seq, adr_soc_usb_host_seq
  Author                        : Vijay Bogati
  Description                   : UVM SoC test sequences: one sequence per test that needs the testbench to act
 ***************************************************************/
@@ -48,6 +48,8 @@ package adr_soc_seq_pkg;
          adr_tb_pkg::SbaPattern, adr_tb_pkg::ResumeValue;
   import adr_tb_pkg::RegS9, adr_tb_pkg::RegS10, adr_tb_pkg::RegS11, adr_tb_pkg::BadRegister,
          adr_tb_pkg::S9TestValue, adr_tb_pkg::InsnAddiS9;
+  import adr_tb_pkg::BootGoAddr, adr_tb_pkg::BootGoValue, adr_tb_pkg::BootCheckAddr,
+         adr_tb_pkg::BootCheckValue;
 
   class adr_soc_debug_seq extends adr_riscv_dbg_base_seq;
     `uvm_object_utils(adr_soc_debug_seq)
@@ -167,6 +169,7 @@ package adr_soc_seq_pkg;
 
     // Shared with sba.c.
     localparam logic [63:0] SramWord   = 64'h8007_0400;         // MbBase + 0x400, not used by the program
+    localparam logic [63:0] SbaResetPattern = 64'h5BA5_0000_C0FF_EE21;  // sba_reset.c writes it there
     localparam logic [63:0] Pattern    = 64'h0011_2233_4455_6677;
     localparam logic [63:0] SbaResult  = 64'hCAFE_F00D_BEEF_A577;
     localparam logic [63:0] NoTarget   = 64'h4000_0000;         // hits no crossbar rule: DECERR
@@ -345,6 +348,137 @@ package adr_soc_seq_pkg;
       report("PWM answers again and kept CH1_TH", sberror(cs) === ErrNone && value === 64'(Ch1Value));
 
       report("no DMI scan reported an error", dmi_errors == 0);
+    endtask
+  endclass
+
+  // Test 'boot_debug' (boot_debug.c, boot pins 0): the CPU waits in the boot ROM. The debugger writes
+  // a check word into the mailbox over the system bus, reads it back, then writes the go word the
+  // boot ROM polls (adr_tb_pkg BootGo*/BootCheck*, adr_soc_map.h MB_BOOT_*). The program then checks
+  // the check word from its side.
+  class adr_soc_boot_debug_seq extends adr_soc_sba_seq;
+    `uvm_object_utils(adr_soc_boot_debug_seq)
+
+    function new(string name = "adr_soc_boot_debug_seq");
+      super.new(name);
+    endfunction
+
+    task body();
+      logic [31:0] cs;
+      logic [63:0] value;
+      dmi_write(DmControl, CtrlActive);
+      sba_write(Size64, BootCheckAddr, BootCheckValue, cs);
+      report("debugger writes the check word while the CPU waits in the boot ROM", sberror(cs) === ErrNone);
+      sba_read(Size64, BootCheckAddr, cs, value);
+      report("check word reads back over the system bus", sberror(cs) === ErrNone && value === BootCheckValue);
+      sba_write(Size64, BootGoAddr, BootGoValue, cs);
+      report("debugger writes the go word", sberror(cs) === ErrNone);
+    endtask
+  endclass
+
+  // Test 'concurrent' (concurrent.c): system bus traffic from the debugger while the program keeps
+  // the CPU, the DMA engine, Ethernet, USB and a timer interrupt busy (review G3). Writes Words
+  // 64-bit patterns into SRAM and reads each back, reads the word the program left for it, then
+  // writes a done word with the failure count, which the program waits for. One PASS/FAIL line.
+  class adr_soc_sba_load_seq extends adr_soc_sba_seq;
+    `uvm_object_utils(adr_soc_sba_load_seq)
+
+    // Shared with concurrent.c.
+    localparam logic [63:0] LoadArea  = 64'h8007_0800;           // MAILBOX_BASE + 0x800
+    localparam logic [63:0] ProgWord  = LoadArea + 64'h100;      // written by the program
+    localparam logic [63:0] DoneWord  = LoadArea + 64'h108;      // DoneValue | failures
+    localparam logic [63:0] ProgValue = 64'h5EED_C0DE_0123_4567;
+    localparam logic [63:0] DoneValue = 64'hD0E0_0000_0000_0000;
+    localparam int unsigned Words     = 16;
+
+    function new(string name = "adr_soc_sba_load_seq");
+      super.new(name);
+    endfunction
+
+    static function logic [63:0] pattern(int unsigned i);
+      return {32'hC0C0_0000 | 32'(i), ~(32'h0101_0101 * 32'(i))};
+    endfunction
+
+    task body();
+      logic [31:0] cs;
+      logic [63:0] value;
+      int unsigned bad = 0;
+      dmi_write(DmControl, CtrlActive);
+      for (int unsigned i = 0; i < Words; i++) begin
+        sba_write(Size64, LoadArea + 8 * i, pattern(i), cs);
+        if (sberror(cs) !== ErrNone) bad++;
+        sba_read(Size64, LoadArea + 8 * i, cs, value);
+        if (sberror(cs) !== ErrNone || value !== pattern(i)) bad++;
+      end
+      sba_read(Size64, ProgWord, cs, value);
+      if (sberror(cs) !== ErrNone || value !== ProgValue) bad++;
+      report($sformatf("%0d system bus writes and %0d reads under load", Words, Words + 1), bad == 0);
+      sba_write(Size64, DoneWord, DoneValue | 64'(bad), cs);
+    endtask
+  endclass
+
+  // Test 'reset_traffic' (reset_traffic.c): after Delay clocks, resets the SoC (not the debug
+  // module) with dmcontrol.ndmreset, while the program has DMA and Ethernet traffic running.
+  // Test sba_reset (bug B21). Mode Hold: start a 64-bit system bus read while the bench holds the
+  // read response (adr_soc_tb_if.sba_hold), so the access is still open when the program resets
+  // the SoC. Mode Check, after that reset: the access ended with sberror 7, sbbusy is clear, and
+  // a new access works.
+  class adr_soc_sba_reset_seq extends adr_soc_sba_seq;
+    `uvm_object_utils(adr_soc_sba_reset_seq)
+
+    // Mode CheckDone (test reset_drain): the access ended by itself during the drain, no error.
+    typedef enum {Hold, Check, CheckDone} mode_e;
+    mode_e mode = Hold;
+
+    function new(string name = "adr_soc_sba_reset_seq");
+      super.new(name);
+    endfunction
+
+    task body();
+      logic [31:0] cs;
+      logic [63:0] value;
+      if (mode == Hold) begin
+        tap_reset();
+        dmi_write(DmControl, CtrlActive);
+        dmi_write(DmSbCs, SbReadOnAddr | (32'(Size64) << 17));
+        dmi_write(DmSbAddr1, SramWord[63:32]);
+        dmi_write(DmSbAddr0, SramWord[31:0]);
+        dmi_read(DmSbCs, cs);
+        report("B21: the held system bus read stays busy", (cs & SbBusy) !== 32'd0);
+      end else if (mode == CheckDone) begin
+        dmi_read(DmSbCs, cs);
+        report("the access that ended during the drain leaves sbbusy clear and no error",
+               (cs & SbBusy) === 32'd0 && sberror(cs) === ErrNone);
+        sba_read(Size64, SramWord, cs, value);
+        report("a new system bus read works after that reset",
+               sberror(cs) === ErrNone && value === SbaResetPattern);
+      end else begin
+        dmi_read(DmSbCs, cs);
+        report("B21: after the warm reset sbbusy is clear", (cs & SbBusy) === 32'd0);
+        report("B21: the access cut by the reset ends with sberror 7", sberror(cs) === ErrOther);
+        sba_clear("B21");
+        sba_read(Size64, SramWord, cs, value);
+        report("B21: a new system bus read works after the reset",
+               sberror(cs) === ErrNone && value === SbaResetPattern);
+      end
+    endtask
+  endclass
+
+  class adr_soc_ndmreset_seq extends adr_soc_sba_seq;
+    `uvm_object_utils(adr_soc_ndmreset_seq)
+
+    int unsigned delay = 1500;  // clocks after the request is answered
+
+    function new(string name = "adr_soc_ndmreset_seq");
+      super.new(name);
+    endfunction
+
+    task body();
+      wait_clocks(delay);
+      dmi_write(DmControl, CtrlActive);
+      dmi_write(DmControl, CtrlActive | CtrlNdmReset);
+      wait_clocks(NdmResetCycles);
+      dmi_write(DmControl, CtrlActive);
+      report("debugger reset during traffic sent (no DMI scan error)", dmi_errors == 0);
     endtask
   endclass
 

@@ -1,0 +1,12 @@
+[TB] boot pins 1
+
+ADR SoC boot from QSPI flash test
+  PASS  boot pins select the QSPI flash
+  PASS  flash holds the boot image header
+  PASS  image length is sane
+  PASS  SRAM holds the image copied from flash
+All checks passed
+
+[TB] RESULT: PASS (951629 cycles)
+[TOP] VERDICT: PASS
+- tb/verilator/tb_top.sv:386: Verilog $finish

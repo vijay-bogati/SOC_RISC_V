@@ -55,12 +55,59 @@ module adr_soc_uvm_top;
   // ---- Board: signals the chip uses, loopbacks (+loopback_<name>) and fixed wiring ----
   `include "adr_soc_tb_forces.svh"
 
+  // Test sba_reset (bug B21): while i_tb_if.sba_hold is set, the debugger's system bus port gets
+  // no read response, so its access stays open; the next system reset releases it.
+  initial forever begin
+    @(posedge i_tb_if.sba_hold);
+    force i_dut.dbg_init_resp.r_valid = 1'b0;
+    @(negedge i_dut.sys_rst_n);
+    release i_dut.dbg_init_resp.r_valid;
+    i_tb_if.sba_hold = 1'b0;
+  end
+
+  // Test reset_drain: the held access ends 100 clocks into the drain, well before its timeout.
+  // The real response is hidden from the debugger (r_valid forced low); the memory is not stalled,
+  // because the program needs the same memory (mailbox) to request the reset. 100 clocks into the
+  // drain the bench gives the debugger its late response: the read's ID, OKAY, last.
+  initial forever begin
+    logic [$bits(i_dut.dbg_init_req.ar.id)-1:0] rid;
+    @(posedge i_tb_if.sba_delay);
+    force i_dut.dbg_init_resp.r_valid = 1'b0;
+    do @(posedge i_tb_if.clk); while (!(i_dut.dbg_init_req.ar_valid && i_dut.dbg_init_resp.ar_ready));
+    rid = i_dut.dbg_init_req.ar.id;
+    wait (i_dut.sba_drain === 1'b1);
+    repeat (100) @(posedge i_tb_if.clk);
+    force i_dut.dbg_init_resp.r.id   = rid;
+    force i_dut.dbg_init_resp.r.resp = 2'b00;
+    force i_dut.dbg_init_resp.r.last = 1'b1;
+    force i_dut.dbg_init_resp.r_valid = 1'b1;
+    do @(posedge i_tb_if.clk); while (i_dut.dbg_init_req.r_ready !== 1'b1);
+    release i_dut.dbg_init_resp.r_valid;
+    release i_dut.dbg_init_resp.r.id;
+    release i_dut.dbg_init_resp.r.resp;
+    release i_dut.dbg_init_resp.r.last;
+    i_tb_if.sba_delay = 1'b0;
+  end
+
+  // Test reset_drain: the DDR4 port is never idle, so the warm reset has to time out.
+  initial forever begin
+    @(posedge i_tb_if.ddr_stuck);
+    force i_dut.ddr_idle = 1'b0;
+    @(negedge i_dut.sys_rst_n);
+    release i_dut.ddr_idle;
+    i_tb_if.ddr_stuck = 1'b0;
+  end
+
+  // Boot pins: BootPins (0xA, the program is preloaded in SRAM) unless +boot_pins=<hex> is given.
+  logic [3:0] boot_pins = BootPins;
+  initial if ($value$plusargs("boot_pins=%h", boot_pins)) $display("[TB] boot pins %h", boot_pins);
+
   // ---- The chip ----
   adr_soc_top i_dut (
     .clk_i                     ( i_tb_if.clk         ),
     .rst_ni                    ( i_tb_if.rst_n       ),
     .rtc_i                     ( i_tb_if.rtc         ),
-    .boot_pins_i               ( BootPins            ),
+    .boot_pins_i               ( boot_pins           ),
     // UART
     .uart0_rx_i                ( i_uart0_if.rx       ),
     .uart0_tx_o                ( i_uart0_if.tx       ),

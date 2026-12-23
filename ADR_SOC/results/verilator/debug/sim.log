@@ -21,8 +21,8 @@ debug test
   PASS  JTAG: cmderr clears
   PASS  JTAG: register write for resume
   P  PASS  JTAG: CPU acknowledges resume
-ASS    PASS  JTAG: CPU is running after resume
-debugger's register write released the program
+ASS  d  PASS  JTAG: CPU is running after resume
+ebugger's register write released the program
   PASS  program buffer result is visible after resume
   PASS  system bus write reached SRAM
 All checks passed
@@ -37,6 +37,6 @@ DR SoC debug test
   PASS  reset cause reports the debug module
 All checks passed
 
-[TB] RESULT: PASS (202228 cycles)
+[TB] RESULT: PASS (188718 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish
+- tb/verilator/tb_top.sv:386: Verilog $finish

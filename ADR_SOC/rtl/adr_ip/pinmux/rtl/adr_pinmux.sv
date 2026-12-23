@@ -12,6 +12,7 @@
 // Registers (32-bit), two bits per pad: 0 = GPIO, 1 = function 1, 2 = function 2, 3 = GPIO.
 //   0x00 pads 0-7   [1:0] pad 0 ... [15:14] pad 7
 //   0x04 pads 8-15  [1:0] pad 8 ... [15:14] pad 15
+// Byte writes are honoured: PSTRB[0] writes pads 0-3 (or 8-11) and PSTRB[1] pads 4-7 (or 12-15).
 
 module adr_pinmux #(
   parameter int unsigned NumPads = 16
@@ -23,6 +24,7 @@ module adr_pinmux #(
   input  logic        pwrite_i,
   input  logic [2:0]  paddr_i,
   input  logic [31:0] pwdata_i,
+  input  logic [3:0]  pstrb_i,     // byte lanes; only [1:0] hold register bits
   output logic [31:0] prdata_o,
   output logic        pready_o,
   output logic        pslverr_o,
@@ -48,7 +50,8 @@ module adr_pinmux #(
       sel_q[0] <= '0;
       sel_q[1] <= '0;
     end else if (psel_i && penable_i && pwrite_i) begin
-      sel_q[paddr_i[2]] <= pwdata_i[15:0];
+      if (pstrb_i[0]) sel_q[paddr_i[2]][7:0]  <= pwdata_i[7:0];
+      if (pstrb_i[1]) sel_q[paddr_i[2]][15:8] <= pwdata_i[15:8];
     end
   end
 

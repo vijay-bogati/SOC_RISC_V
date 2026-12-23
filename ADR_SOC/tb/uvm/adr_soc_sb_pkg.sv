@@ -141,15 +141,14 @@ package adr_soc_sb_pkg;
                   update_bit_time();
                 end
           3'd2: begin                                     // FCR
-                  if (!data[0] && fifo_en && rx_q.size() > 1) begin
-                    rx_flushed += rx_q.size() - 1;          // FIFO off: only the holding register stays
-                    rx_q = rx_q[0:0];
+                  // As a 16550: a receive FIFO reset, or turning the FIFOs on or off, leaves no
+                  // byte to read. A chip that keeps one anyway returns it on a later read, which
+                  // counts as an empty read here; rx_errors checks this case itself.
+                  if (data[1] || data[0] != fifo_en) begin
+                    rx_flushed += rx_q.size();
+                    rx_q.delete();
                   end
                   fifo_en = data[0];
-                  if (data[1] && rx_q.size() > 1) begin
-                    rx_flushed += rx_q.size() - 1;
-                    rx_q = rx_q[0:0];
-                  end
                   if (data[2] && tx_q.size() > 0) begin     // the first may already be in the shifter
                     tx_dropped = '{tx_q[0]};
                     tx_q.delete();

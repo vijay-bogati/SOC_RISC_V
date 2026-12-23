@@ -102,13 +102,12 @@ static void test_i2c_irq(void) {
   check("I2C no interrupt while IRQ_ENABLE is 0", irq_count == 0);
   reg_write32(I2C + I2C_IRQ_STATUS, I2C_IRQ_DONE);
 
-  // Each enabled event reaches the CPU on PLIC source 23. A write to an absent device gives two
-  // MISS_ACK events (the unmodified i2c_master still sends the data byte after the address is
-  // not acknowledged, and each missed ACK raises the interrupt again), so that case accepts more
-  // than one interrupt.
+  // Each enabled event reaches the CPU on PLIC source 23, exactly once. A write to an absent
+  // device makes the engine miss two ACKs (address and data byte); adr_i2c counts one per
+  // transfer (ADR fix 112), so that case also expects a single interrupt.
   static const struct { const char *name; uint32_t enable; uint32_t device; int exact; } cases[] = {
       {"I2C DONE interrupt reaches the CPU on source 23", I2C_IRQ_DONE, I2C_DEVICE, 1},
-      {"I2C MISS_ACK interrupt reaches the CPU on source 23", I2C_IRQ_MISS_ACK, I2C_NO_DEVICE, 0},
+      {"I2C MISS_ACK interrupt reaches the CPU on source 23 once", I2C_IRQ_MISS_ACK, I2C_NO_DEVICE, 1},
   };
   for (int c = 0; c < 2; c++) {
     irq_count = 0;

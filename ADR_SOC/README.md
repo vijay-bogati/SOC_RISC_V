@@ -32,9 +32,10 @@ Everything is verified in simulation, with self-checking C tests running on the 
 | `tb/verilator/c_tests/` | Its boot ROM stub, start-up code and C tests |
 | `tb/uvm/` | The UVM SoC environment (a simulator with UVM 1.2): top, environment, `uvm_tests/`, `uvm_sequence/` and its own `c_tests/` |
 | `sim/` | File lists and simulator settings for Verilator, Questa, VCS and Xcelium, fixed copies of three third-party files for the commercial simulators, and `usb_files.sv`. Run commands: `sim/README.md` |
-| `syn/` | Yosys synthesis scripts (generic gates) |
+| `syn/` | Yosys synthesis scripts (generic gates, and the open-source sky130 library), constraints and static timing scripts |
+| `formal/` | Formal proof of the SoC's connections |
 | `scripts/` | Build helpers, the DDR4 core generator, the PDF builders, `ip_ports.py`, which prints a module's port table for the IP documents, and `wave_svg.py` and `block_svg.py`, which draw the timing and block diagrams of the IP documents from small JSON files kept next to each SVG in `docs/ip/*/images/` |
-| `docs/` | Microarchitecture specification, feature list, status, limitations and third-party records, with PDF copies in `docs/pdf/`. The testbench plans are PDF only: `docs/pdf/ADR_VERIFICATION_PLAN.pdf` (top document), `ADR_TEST_PLAN.pdf`, `ADR_COVERAGE_PLAN.pdf` and `ADR_ASSERTIONS_PLAN.pdf` |
+| `docs/` | Microarchitecture specification, feature list, status, limitations and third-party records, with PDF copies in `docs/pdf/`. The testbench plans are PDF only: `docs/pdf/ADR_VERIFICATION_PLAN.pdf` (top document), `ADR_TEST_PLAN.pdf`, `ADR_COVERAGE_PLAN.pdf` and `ADR_ASSERTIONS_PLAN.pdf`; so is the bug list, `ADR_BUG_LIST.pdf` |
 | `docs/ip/` | One document per block, including AXI4 and APB: `protocols/`, `adr_soc/`, `adr_ip/`, and `third_party_ip/<repo>/` with an ADR note and the upstream project's own documents. Start at `docs/ip/README.md` |
 | `results/` | Sample results of the Verilator regression |
 
@@ -61,6 +62,8 @@ Every command runs from this folder. Verilator is the default simulator; add `SI
 | Gate-level netlist (after `make syn`) | add `NETLIST=1` |
 | Another simulator | add `SIM=questa`, `SIM=vcs` or `SIM=xcelium` |
 | The UVM environment | `make sim SIM=<questa, vcs or xcelium> TB=uvm TEST=irq` |
+| RISC-V architecture tests (needs riscv-arch-test, Spike and dtc in `~/tools`) | `make arch_test` |
+| Formal connectivity proofs (needs oss-cad-suite) | `make conn` |
 | Synthesis | `make syn` (about 2 hours), then `make syn_gate` to rerun the gate step |
 
 `make regress` runs one test at a time by default (`PARALLEL=1`), with 2 compile jobs (`JOBS=2`), and caps every build and run at 8 GB (`MEM_MAX`), because a Verilator build of the full SoC peaks near 7 GB. Raise these on a larger machine. It builds anything missing first, runs every test even after a failure, and succeeds only if they all pass. A test passes only on its C self-checks and the bench's `[TOP] VERDICT: PASS` line, so a crash or a hang can never count as a pass.
@@ -88,6 +91,6 @@ python3 -m venv ~/.cache/adr_docs_env
 ~/.cache/adr_docs_env/bin/python scripts/ip_docs_to_pdf.py
 ```
 
-The verification, test, coverage and assertion plans are PDF only.
+The verification, test, coverage and assertion plans and the bug list are PDF only.
 
 `scripts/ip_docs_to_pdf.py` writes one PDF per block to `docs/pdf/ip/`, in the same folders as `docs/ip/`. A third-party block's PDF holds the ADR note, then the upstream project's own documents and its license. `ip_docs_to_pdf.py own` rebuilds only our own documents.

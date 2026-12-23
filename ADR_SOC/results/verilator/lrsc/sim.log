@@ -1,0 +1,27 @@
+
+ADR SoC load-reserved / store-conditional test
+  PASS  LR, SC succeeds
+  PASS  a second SC fails
+  PASS  32-bit LR, SC writes its word only
+  PASS  SC to another address fails
+  PASS  SC after a failed SC fails
+  PASS  SC after a failed SC does not write
+  PASS  the same with 32-bit accesses
+  PASS  only the latest LR counts
+  PASS  that failed SC ends the latest reservation too
+  PASS  LR, SC succeeds afterwards
+  PASS  LR, SC succeeds
+  PASS  a second SC fails
+  PASS  32-bit LR, SC writes its word only
+  PASS  SC to another address fails
+  PASS  SC after a failed SC fails
+  PASS  SC after a failed SC does not write
+  PASS  the same with 32-bit accesses
+  PASS  only the latest LR counts
+  PASS  that failed SC ends the latest reservation too
+  PASS  LR, SC succeeds afterwards
+All checks passed
+
+[TB] RESULT: PASS (259002 cycles)
+[TOP] VERDICT: PASS
+- tb/verilator/tb_top.sv:386: Verilog $finish

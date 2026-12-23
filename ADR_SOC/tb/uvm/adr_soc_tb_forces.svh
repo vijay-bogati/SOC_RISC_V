@@ -14,7 +14,8 @@
 //   +loopback_gpio   GPIO pins 0-7 to GPIO inputs 8-15, where the pins are outputs
 //   +loopback_pwm    PWM outputs to GPIO inputs 0-7
 //   +loopback_eth    SerDes transmit (data and sync header) to SerDes receive
-//   +loopback_all    all of them
+//   +loopback_all    all of them (kept in the bench, but never used: owner's rule)
+//   +loopback_none   none (the default); the Makefile's LOOPBACK= list gives these arguments
 // These are procedural assignments, not force statements. The environment reads the same
 // arguments (read_loopbacks) to make the agent of a looped interface passive.
 //

@@ -23,6 +23,6 @@ ADR SoC PWM and watchdog test
   PASS  first boot checks passed
 All checks passed
 
-[TB] RESULT: PASS (563967 cycles)
+[TB] RESULT: PASS (537961 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish
+- tb/verilator/tb_top.sv:386: Verilog $finish

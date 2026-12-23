@@ -217,6 +217,53 @@ package adr_usb_agent_pkg;
     return crc;
   endfunction
 
+  // Self-check of the VIP's CRCs against published data (review G5):
+  //   CRC-16/USB of the ASCII string "123456789" is 16'hB4C8 (the standard check value, with the
+  //     result bit-reversed, as the catalogue gives it LSB first);
+  //   USB 2.0 section 8.3.5.2: running the data CRC over data and its sent CRC leaves the
+  //     residual 16'b1000_0000_0000_1101;
+  //   USB 2.0 section 8.3.5.1: the same for a token leaves 5'b01100, checked here for all 2048
+  //     token values, with the bits in the order send_token sends them.
+  // Returns 1 when all hold; msg says what was checked or the first failure.
+  function automatic bit usb_vip_selftest(output string msg);
+    logic [7:0]  text [9] = '{8'h31, 8'h32, 8'h33, 8'h34, 8'h35, 8'h36, 8'h37, 8'h38, 8'h39};
+    logic [15:0] crc = 16'hFFFF, sent, check;
+    logic [7:0]  byte0, byte1;
+    foreach (text[i]) crc = usb_crc16_add(crc, text[i]);
+    sent = ~crc;
+    check = {<<{sent}};                    // bit-reversed: the catalogue's LSB-first form
+    if (check !== 16'hB4C8) begin
+      msg = $sformatf("CRC-16/USB of \"123456789\" is %h, published check value b4c8", check);
+      return 1'b0;
+    end
+    for (int i = 0; i < 8; i++) begin        // the CRC as sent: most significant bit first
+      byte0[i] = sent[15 - i];
+      byte1[i] = sent[7 - i];
+    end
+    crc = usb_crc16_add(usb_crc16_add(crc, byte0), byte1);
+    if (crc !== 16'h800D) begin
+      msg = $sformatf("data CRC residual is %h, USB 2.0 gives 800d", crc);
+      return 1'b0;
+    end
+    for (int v = 0; v < 2048; v++) begin
+      logic [4:0]  tok = usb_crc5(11'(v));
+      logic [4:0]  r   = 5'h1F;
+      logic [15:0] bits = {tok, 11'(v)};     // value bits 0-10 first, then CRC bits 4 down to 0
+      for (int i = 0; i < 16; i++) begin
+        logic b = (i < 11) ? bits[i] : tok[15 - i];
+        logic feedback = b ^ r[4];
+        r = {r[3:0], 1'b0};
+        if (feedback) r ^= 5'h05;
+      end
+      if (r !== 5'b01100) begin
+        msg = $sformatf("token CRC residual for value %h is %b, USB 2.0 gives 01100", v, r);
+        return 1'b0;
+      end
+    end
+    msg = "CRC-16/USB check value b4c8, data residual 800d and token residual 01100 (all 2048 tokens)";
+    return 1'b1;
+  endfunction
+
   // One step of the host. The driver fills rx_bytes for UsbReceive.
   typedef enum {
     UsbWaitConnect,  // wait for reset to end and the device's D+ pull-up

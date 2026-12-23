@@ -130,6 +130,7 @@ module adr_soc_top
   logic sys_rst_n, usb_rst_n, eth_tx_rst_n, eth_rx_rst_n;
   logic ndmreset, debug_req, system_reset_req;
   logic ddr_drain, ddr_idle, ddr_drain_timeout;  // DDR4 drain before a warm reset
+  logic sba_drain, sba_idle, sba_drain_timeout;  // debugger bus access drain (bug B21 fix)
   logic [31:0] clk_en;
   logic [NumInitiators-1:0]       read_error, write_error;
   logic [NumInitiators-1:0][63:0] last_read_addr, last_write_addr;
@@ -153,6 +154,9 @@ module adr_soc_top
     .ddr_drain_o        ( ddr_drain        ),
     .ddr_idle_i         ( ddr_idle         ),
     .ddr_drain_timeout_o( ddr_drain_timeout),
+    .sba_drain_o        ( sba_drain        ),
+    .sba_idle_i         ( sba_idle         ),
+    .sba_drain_timeout_o( sba_drain_timeout),
     .usb_clk_i,
     .eth_tx_clk_i,
     .eth_rx_clk_i,
@@ -236,6 +240,8 @@ module adr_soc_top
     .jtag_tdo_oe_o,
     .debug_req_o   ( debug_req     ),
     .debug_reset_o ( ndmreset      ),
+    .sba_drain_i   ( sba_drain     ),
+    .sba_idle_o    ( sba_idle      ),
     .slv_req_i     ( dbg_tgt_req   ),
     .slv_resp_o    ( dbg_tgt_resp  ),
     .mst_req_o     ( dbg_init_req  ),
@@ -492,7 +498,7 @@ module adr_soc_top
     .otp_done_i,
     .boot_pins_i,
     .debug_reset_i      ( ndmreset             ),
-    .ddr_drain_timeout_i( ddr_drain_timeout    ),
+    .ddr_drain_timeout_i( ddr_drain_timeout | sba_drain_timeout ),
     .system_reset_req_o ( system_reset_req     ),
     .clk_en_o           ( clk_en               ),
     .read_error_i       ( read_error           ),

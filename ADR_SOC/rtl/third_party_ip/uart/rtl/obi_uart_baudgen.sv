@@ -53,7 +53,9 @@ module obi_uart_baudgen import obi_uart_pkg::*; #()
   // -1 since we clear to zero when reaching divisor, takes one cycle
   assign divisor = {reg_read_i.dlm, reg_read_i.dll} - 16'd1;
   // divisor reset value is 0 and per the 16550A formula it has no meaning -> invalid
-  assign divisor_valid = ~(divisor == 0);
+  // ADR fix (limitation 11): test the divisor as written, not minus one, so a divisor of 1
+  // (clock / 16) works; a written 0 still stops the baud clock.
+  assign divisor_valid = ~({reg_read_i.dlm, reg_read_i.dll} == 16'd0);
   assign oversample_is_divisor = (oversample_count == divisor) & divisor_valid;
   // clear on reaching the divisor or when configuration changes
   assign oversample_clear = oversample_is_divisor | reg_read_i.obi_write_dllm;
@@ -82,7 +84,11 @@ module obi_uart_baudgen import obi_uart_pkg::*; #()
   // Counts when oversample hits target, counter has the new value in the next cycle
   // the same cycle when oversample_rate_edge_o goes high
 
-  assign baud_clear = baud_count_overflow | reg_read_i.obi_write_dllm;
+  // ADR fix B28: the counter sits at 16 (overflow) for one cycle and was then cleared, which
+  // cost one extra clock when the oversample tick comes every clock (divisor 1: 17 clocks per
+  // bit). On overflow it is now loaded with 1 if a tick comes in that cycle, else 0, so a bit is
+  // 16 x divisor clocks for every divisor; for divisor 2 and up nothing changes.
+  assign baud_clear = reg_read_i.obi_write_dllm;
 
   counter #(
     .WIDTH          (4),
@@ -92,9 +98,9 @@ module obi_uart_baudgen import obi_uart_pkg::*; #()
     .rst_ni,
     .clear_i   ( baud_clear            ), // Synchronous clear: Sets Counter 0 in the next cycle
     .en_i      ( oversample_is_divisor ), // Count every time oversample counter hits its target
-    .load_i    ( 1'b0                  ),
+    .load_i    ( baud_count_overflow   ), // ADR fix B28
     .down_i    ( 1'b0                  ), // Count upwards
-    .d_i       ( '0                    ),
+    .d_i       ( {3'b000, oversample_is_divisor} ), // ADR fix B28
     .q_o       ( baud_count            ),
     .overflow_o( baud_count_overflow   )
   );

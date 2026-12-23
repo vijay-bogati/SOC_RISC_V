@@ -65,6 +65,7 @@ package adr_i2c_agent_pkg;
     uvm_active_passive_enum is_active = UVM_ACTIVE;
     logic [6:0]             device_addr = 7'h50;
     int unsigned            stretch_ns  = 0;    // clock stretching per byte; 0: none
+    int unsigned            nack_byte   = 0;    // slave: no acknowledge for this byte of a write (from 1); 0: none
 
     function new(string name = "adr_i2c_config");
       super.new(name);
@@ -220,11 +221,14 @@ package adr_i2c_agent_pkg;
           @(negedge cfg.vif.scl);
         end
       end else begin
+        int unsigned byte_no = 0;
         cfg.vif.sda_low <= 1'b0;
         forever begin                                // write: store and acknowledge each byte
           get_byte(value);
           stored_byte = value;
-          acknowledge();
+          byte_no++;
+          if (byte_no == cfg.nack_byte) repeat (2) @(negedge cfg.vif.scl);  // the same two edges, SDA released
+          else acknowledge();
           cfg.vif.sda_low <= 1'b0;
           stretch();
         end

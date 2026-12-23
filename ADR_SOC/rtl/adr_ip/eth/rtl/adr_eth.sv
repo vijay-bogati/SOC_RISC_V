@@ -21,7 +21,10 @@
 //                   [2] interrupt on transmit done, [3] interrupt on receive done
 //   0x04 STATUS     [0] transmit busy, [1] transmit done, [2] transmit bus error,
 //                   [3] receive busy,  [4] receive done,  [5] receive bus error,
-//                   [6] bad frame dropped; write 1 to clear bits 1, 2, 4, 5 and 6
+//                   [6] bad frame dropped, [7] transmit frame dropped (bus error, or longer
+//                   than the 4096-byte transmit FIFO); write 1 to clear bits 1, 2 and 4 to 7.
+//                   Transmit done is set once the DMA has read the whole frame and the
+//                   transmit FIFO has taken it or dropped it.
 //                   [8] receive block lock, [9] receive high bit error rate, [10] link good
 //   0x08 TX_ADDR_LO, 0x0C TX_ADDR_HI, 0x10 TX_LEN   frame to send, length in bytes
 //   0x14 TX_START   write 1 to send
@@ -72,6 +75,8 @@ module adr_eth #(
   logic                tx_en_q, rx_en_q, tx_irq_en_q, rx_irq_en_q;
   logic                tx_pending_q, tx_active_q, tx_done_q, tx_error_q;
   logic                rx_pending_q, rx_active_q, rx_done_q, rx_error_q, bad_frame_q;
+  logic                tx_dropped_q, tx_dma_end_q, tx_fifo_end_q, tx_rd_err_q;  // ADR fix 69/74/75
+  logic                tx_tuser, tx_rd_err, tx_fifo_good, tx_fifo_bad, tx_fifo_over;
   logic [63:0]         tx_addr_q, rx_addr_q;
   logic [LenWidth-1:0] tx_len_q, rx_size_q, rx_len_q;
 
@@ -210,7 +215,7 @@ module adr_eth #(
     .tx_axis_tvalid         ( tx_tvalid       ),
     .tx_axis_tready         ( tx_tready       ),
     .tx_axis_tlast          ( tx_tlast        ),
-    .tx_axis_tuser          ( 1'b0            ),
+    .tx_axis_tuser          ( tx_tuser        ),
     .m_axis_tx_ptp_ts_96    (                 ),
     .m_axis_tx_ptp_ts_tag   (                 ),
     .m_axis_tx_ptp_ts_valid (                 ),
@@ -228,9 +233,9 @@ module adr_eth #(
     .serdes_rx_bitslip      ( serdes_rx_bitslip_o ),
     .serdes_rx_reset_req    ( serdes_rx_reset_req_o ),
     .tx_error_underflow     (                 ),
-    .tx_fifo_overflow       (                 ),
-    .tx_fifo_bad_frame      (                 ),
-    .tx_fifo_good_frame     (                 ),
+    .tx_fifo_overflow       ( tx_fifo_over    ),
+    .tx_fifo_bad_frame      ( tx_fifo_bad     ),
+    .tx_fifo_good_frame     ( tx_fifo_good    ),
     .rx_error_bad_frame     (                 ),
     .rx_error_bad_fcs       (                 ),
     .rx_bad_block           (                 ),
@@ -254,12 +259,18 @@ module adr_eth #(
   // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   logic write;
   assign write = psel_i && penable_i && pwrite_i;
+
+  // ADR fix 69: a read error anywhere in the frame marks its last beat bad, so the transmit FIFO
+  // drops the frame instead of sending it. R beats come before the stream beats built from them.
+  assign tx_rd_err = axi_resp_i.r_valid && axi_req_o.r_ready && axi_resp_i.r.resp[1];
+  assign tx_tuser  = tx_tlast && (tx_rd_err_q || tx_rd_err);
   assign irq_o = (tx_done_q && tx_irq_en_q) || (rx_done_q && rx_irq_en_q);
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       {tx_en_q, rx_en_q, tx_irq_en_q, rx_irq_en_q}       <= '0;
       {tx_pending_q, tx_active_q, tx_done_q, tx_error_q} <= '0;
+      {tx_dropped_q, tx_dma_end_q, tx_fifo_end_q, tx_rd_err_q} <= '0;
       {rx_pending_q, rx_active_q, rx_done_q, rx_error_q} <= '0;
       bad_frame_q <= 1'b0;
       link_sync_q[0] <= '0;
@@ -279,6 +290,7 @@ module adr_eth #(
             if (pwdata_i[4]) rx_done_q   <= 1'b0;
             if (pwdata_i[5]) rx_error_q  <= 1'b0;
             if (pwdata_i[6]) bad_frame_q <= 1'b0;
+            if (pwdata_i[7]) tx_dropped_q <= 1'b0;
           end
           8'h08: tx_addr_q[31:0]  <= pwdata_i;
           8'h0C: tx_addr_q[63:32] <= pwdata_i;
@@ -288,6 +300,8 @@ module adr_eth #(
             tx_pending_q <= 1'b1;
             tx_done_q    <= 1'b0;
             tx_error_q   <= 1'b0;
+            tx_dropped_q <= 1'b0;
+            {tx_dma_end_q, tx_fifo_end_q, tx_rd_err_q} <= '0;
           end
           8'h18: rx_addr_q[31:0]  <= pwdata_i;
           8'h1C: rx_addr_q[63:32] <= pwdata_i;
@@ -306,10 +320,20 @@ module adr_eth #(
         tx_pending_q <= 1'b0;
         tx_active_q  <= 1'b1;
       end
+      // ADR fix 74/75: done needs both the DMA's end status and the FIFO's verdict on the frame.
+      if (tx_active_q && tx_rd_err) tx_rd_err_q <= 1'b1;
       if (tx_status_valid) begin
+        tx_dma_end_q <= 1'b1;
+        if (tx_status_error != 4'd0) tx_error_q <= 1'b1;
+      end
+      if (tx_active_q && (tx_fifo_good || tx_fifo_bad || tx_fifo_over)) begin
+        tx_fifo_end_q <= 1'b1;
+        if (tx_fifo_bad || tx_fifo_over) tx_dropped_q <= 1'b1;
+      end
+      if (tx_active_q && (tx_dma_end_q || tx_status_valid) &&
+          (tx_fifo_end_q || tx_fifo_good || tx_fifo_bad || tx_fifo_over)) begin
         tx_active_q <= 1'b0;
         tx_done_q   <= 1'b1;
-        if (tx_status_error != 4'd0) tx_error_q <= 1'b1;
       end
 
       if (rx_pending_q && rx_desc_ready) begin
@@ -332,7 +356,7 @@ module adr_eth #(
   always_comb begin
     unique case (paddr_i)
       8'h00:   prdata_o = {28'b0, rx_irq_en_q, tx_irq_en_q, rx_en_q, tx_en_q};
-      8'h04:   prdata_o = {21'b0, link_sync_q[1], 1'b0, bad_frame_q, rx_error_q, rx_done_q, rx_pending_q | rx_active_q,
+      8'h04:   prdata_o = {21'b0, link_sync_q[1], tx_dropped_q, bad_frame_q, rx_error_q, rx_done_q, rx_pending_q | rx_active_q,
                            tx_error_q, tx_done_q, tx_pending_q | tx_active_q};
       8'h08:   prdata_o = tx_addr_q[31:0];
       8'h0C:   prdata_o = tx_addr_q[63:32];

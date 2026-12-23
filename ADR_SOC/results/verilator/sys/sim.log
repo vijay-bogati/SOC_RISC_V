@@ -31,6 +31,6 @@ ADR SoC system blocks test
   PASS  no earlier stage failed
 All checks passed
 
-[TB] RESULT: PASS (382230 cycles)
+[TB] RESULT: PASS (348380 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish
+- tb/verilator/tb_top.sv:386: Verilog $finish

@@ -278,6 +278,7 @@ module adr_lsio_subsys
     .pwrite_i    ( mux_apb_req_i.pwrite     ),
     .paddr_i     ( mux_apb_req_i.paddr[2:0] ),
     .pwdata_i    ( mux_apb_req_i.pwdata     ),
+    .pstrb_i     ( mux_apb_req_i.pstrb      ),
     .prdata_o    ( mux_apb_resp_o.prdata    ),
     .pready_o    ( mux_apb_resp_o.pready    ),
     .pslverr_o   ( mux_apb_resp_o.pslverr   ),

@@ -38,12 +38,35 @@ module tb_adr_soc
 
   // Loopbacks: UART1 transmits to itself, GPIO pins 0-7 drive pins 8-15,
   // and PWM outputs drive GPIO inputs 0-7 so software can measure them.
-  logic        uart1_loop;
+  // They are chosen at run time (review H6). With no +loopback_ argument all four are on, as this
+  // bench always had. +loopback_<name> (uart1, gpio, pwm, eth) keeps only the ones named, and
+  // +loopback_none takes them all away. Without a loopback the input idles: UART1 receive high,
+  // GPIO inputs low, the SerDes receive side all zero (no block lock). This bench has no device
+  // models for these pins, so the C tests skip the checks that need them ("SKIP" lines).
+  bit          lb_uart1 = 1'b1, lb_gpio = 1'b1, lb_pwm = 1'b1, lb_eth = 1'b1;
+  logic        uart1_tx, uart1_rx;
   logic [15:0] gpio_out;
   logic [15:0] gpio_dir;
   logic [15:0] gpio_in;
   logic [7:0]  pwm;
-  assign gpio_in = {gpio_out[7:0] & gpio_dir[7:0], pwm};
+  assign uart1_rx = lb_uart1 ? uart1_tx : 1'b1;
+  assign gpio_in  = {lb_gpio ? gpio_out[7:0] & gpio_dir[7:0] : 8'h00, lb_pwm ? pwm : 8'h00};
+
+  initial begin
+    if ($test$plusargs("loopback_")) begin
+      lb_uart1 = $test$plusargs("loopback_uart1");
+      lb_gpio  = $test$plusargs("loopback_gpio");
+      lb_pwm   = $test$plusargs("loopback_pwm");
+      lb_eth   = $test$plusargs("loopback_eth");
+      if (!(lb_uart1 || lb_gpio || lb_pwm || lb_eth || $test$plusargs("loopback_none")))
+        $fatal(1, "[TB] unknown +loopback_ argument (use uart1, gpio, pwm, eth or none)");
+      $display("[TB] loopbacks: uart1 %0d, gpio %0d, pwm %0d, eth %0d", lb_uart1, lb_gpio, lb_pwm, lb_eth);
+    end
+  end
+
+  // Boot pins: BootPins (0xA, the program is preloaded in SRAM) unless +boot_pins=<hex> is given.
+  logic [3:0] boot_pins = BootPins;
+  initial if ($value$plusargs("boot_pins=%h", boot_pins)) $display("[TB] boot pins %h", boot_pins);
 
   // SPI memory models. SPI uses one data line; QSPI can also use four.
   logic       spi_sclk, spi_mosi, spi_miso;
@@ -56,7 +79,8 @@ module tb_adr_soc
   adr_tb_spi_mem #(.DeviceId(SpiDeviceId)) i_spi_mem (
     .clk_i, .rst_ni, .csn_i(spi_csn[0]), .sclk_i(spi_sclk), .quad_i(1'b0),
     .sdo_i({3'b000, spi_mosi}), .sdi_o(spi_sdi));
-  adr_tb_spi_mem #(.DeviceId(QspiDeviceId)) i_qspi_mem (
+  // The QSPI memory doubles as the boot flash (boot pins 1): 64 KB, preloaded from +qspi_image=.
+  adr_tb_spi_mem #(.DeviceId(QspiDeviceId), .MemBytes(65536), .ImageArg("qspi_image")) i_qspi_mem (
     .clk_i, .rst_ni, .csn_i(qspi_csn[0]), .sclk_i(qspi_sclk), .quad_i(qspi_mode != 2'b00),
     .sdo_i(qspi_sdo), .sdi_o(qspi_sdi));
 
@@ -70,13 +94,17 @@ module tb_adr_soc
   adr_tb_i2c_dev #(.DeviceAddr(I2cDeviceAddr)) i_i2c_dev (
     .clk_i, .rst_ni, .scl_i(i2c_scl), .sda_i(i2c_sda), .sda_low_o(dev_sda_low));
 
-  // Ethernet: looped back at the SerDes interface, on one SerDes clock: 390.625 MHz (25G), or
+  // Ethernet: looped back at the SerDes interface (when lb_eth), on one SerDes clock: 390.625 MHz (25G), or
   // 156.25 MHz (10G) with ETH_RATE=10 (see EthHalfPeriod in adr_tb_pkg).
   // No edge of it lands on a rising edge of clk_i, so both simulators cross the clock domains
   // in the same way.
   logic        eth_clk = 1'b0;
   logic [63:0] eth_serdes_data;
   logic [1:0]  eth_serdes_hdr;
+  logic [63:0] eth_rx_data;
+  logic [1:0]  eth_rx_hdr;
+  assign eth_rx_data = lb_eth ? eth_serdes_data : 64'h0;
+  assign eth_rx_hdr  = lb_eth ? eth_serdes_hdr  : 2'b00;
   always #(EthHalfPeriod) eth_clk = ~eth_clk;
 
   // USB: a host model on the bus, with a pull-down on D- and D+ pulled up by the device.
@@ -121,8 +149,8 @@ module tb_adr_soc
     .rtc_i      ( rtc_count[RtcDivBits-1] ),
     .uart0_rx_i ( 1'b1         ),
     .uart0_tx_o ( uart_tx      ),
-    .uart1_rx_i ( uart1_loop   ),
-    .uart1_tx_o ( uart1_loop   ),
+    .uart1_rx_i ( uart1_rx     ),
+    .uart1_tx_o ( uart1_tx     ),
     .gpio_in_i  ( gpio_in      ),
     .gpio_out_o ( gpio_out     ),
     .gpio_dir_o ( gpio_dir     ),
@@ -139,8 +167,8 @@ module tb_adr_soc
     .eth_rx_clk_i              ( eth_clk         ),
     .eth_serdes_tx_data_o      ( eth_serdes_data ),
     .eth_serdes_tx_hdr_o       ( eth_serdes_hdr  ),
-    .eth_serdes_rx_data_i      ( eth_serdes_data ),
-    .eth_serdes_rx_hdr_i       ( eth_serdes_hdr  ),
+    .eth_serdes_rx_data_i      ( eth_rx_data     ),
+    .eth_serdes_rx_hdr_i       ( eth_rx_hdr      ),
     .eth_serdes_rx_bitslip_o   (                 ),
     .eth_serdes_rx_reset_req_o (                 ),
     .usb_clk_i       ( usb_clk       ),
@@ -160,7 +188,7 @@ module tb_adr_soc
     .i2c_sda_o,
     .i2c_sda_t,
     .pwm_o       ( pwm       ),
-    .boot_pins_i ( BootPins  ),
+    .boot_pins_i ( boot_pins ),
     .adc_channel_o  ( adc_channel  ),
     .adc_dac_code_o ( adc_dac_code ),
     .adc_compare_i  ( adc_compare  ),

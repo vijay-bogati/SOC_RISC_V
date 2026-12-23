@@ -96,7 +96,7 @@ int main(void) {
           reg_read32(SYS + SYS_CAUSE) == 0 && reg_read32(SYS + SYS_SCRATCH0) == 0);
 
     // Record the failures, go to the next stage, and reset by software.
-    reg_write32(SYS + SYS_SCRATCH1, reg_read32(SYS + SYS_SCRATCH1) + (uint32_t)adr_test_end());
+    reg_write32(SYS + SYS_SCRATCH1, reg_read32(SYS + SYS_SCRATCH1) + (uint32_t)adr_test_failures());
     reg_write32(SYS + SYS_SCRATCH0, STAGE_AFTER_SOFT);
     console_flush();
     reg_write32(SYS + SYS_RESET, SYS_SOFT_RESET_KEY);
@@ -109,7 +109,7 @@ int main(void) {
     reg_write32(SYS + SYS_CAUSE, 0xF);
 
     // Record the failures, go to the next stage, and let the watchdog reset the system.
-    reg_write32(SYS + SYS_SCRATCH1, reg_read32(SYS + SYS_SCRATCH1) + (uint32_t)adr_test_end());
+    reg_write32(SYS + SYS_SCRATCH1, reg_read32(SYS + SYS_SCRATCH1) + (uint32_t)adr_test_failures());
     reg_write32(SYS + SYS_SCRATCH0, STAGE_AFTER_WATCHDOG);
     console_flush();
     reg_write32(WDT + WDT_LOAD, 2000);

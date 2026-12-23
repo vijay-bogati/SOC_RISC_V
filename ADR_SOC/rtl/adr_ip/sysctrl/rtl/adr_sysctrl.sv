@@ -15,8 +15,8 @@
 //   0x00 CHIP_ID      read-only
 //   0x04 VERSION      read-only
 //   0x08 RESET_CAUSE  [0] power-on, [1] debug module, [2] watchdog, [3] software,
-//                     [4] a warm reset went ahead before the DDR4 port drained (adr_rst_gen
-//                     timeout); write 1 to clear
+//                     [4] a warm reset went ahead before the DDR4 port or a debugger system
+//                     bus access drained (adr_rst_gen timeout); write 1 to clear
 //   0x0C SOFT_RESET   write SoftResetKey to reset the system; other values have no effect
 //   0x10 SCRATCH0     kept across system resets
 //   0x14 SCRATCH1     kept across system resets

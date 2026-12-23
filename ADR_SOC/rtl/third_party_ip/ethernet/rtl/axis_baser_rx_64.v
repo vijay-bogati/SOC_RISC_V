@@ -313,7 +313,18 @@ always @* begin
                 m_axis_tuser_next[1 +: PTP_TS_WIDTH] = (!PTP_TS_FMT_TOD || ptp_ts_borrow_reg) ? ptp_ts_reg : ptp_ts_adj_reg;
             end
 
-            if (input_type_d0 == INPUT_TYPE_DATA) begin
+            if (input_type_d1 == INPUT_TYPE_ERROR) begin
+                // ADR fix B20: the first block after the start block is output now (input_data_d1),
+                // but its type was in input_type_d0 during the idle state, which checks only the
+                // start, so an invalid first block passed as good data. Every later block is checked
+                // one cycle ahead below. In this state input_type_d1 can only be an error on that
+                // first block: any later error already ended the frame.
+                m_axis_tlast_next = 1'b1;
+                m_axis_tuser_next[0] = 1'b1;
+                error_bad_frame_next = 1'b1;
+                reset_crc = 1'b1;
+                state_next = STATE_IDLE;
+            end else if (input_type_d0 == INPUT_TYPE_DATA) begin
                 state_next = STATE_PAYLOAD;
             end else if (input_type_d0[3]) begin
                 // INPUT_TYPE_TERM_*

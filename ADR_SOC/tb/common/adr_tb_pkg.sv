@@ -39,6 +39,12 @@ package adr_tb_pkg;
 
   // ---- Board: what the testbench puts on the chip's pins ----
   localparam logic [3:0]  BootPins      = 4'hA;
+  // Boot with pins 0 (boot_debug): the debugger writes the check word, then the go word the boot
+  // ROM polls. Same values as MB_BOOT_GO/MB_BOOT_CHECK in adr_soc_map.h and boot_rom.S.
+  localparam logic [63:0] BootGoAddr     = 64'h8007_0480;
+  localparam logic [63:0] BootGoValue    = 64'h60B0_07AD_B007_1E5D;
+  localparam logic [63:0] BootCheckAddr  = 64'h8007_0488;
+  localparam logic [63:0] BootCheckValue = 64'hDB6C_0DE5_A1B2_C3D4;
   localparam logic [23:0] SpiDeviceId   = 24'hA10001;
   localparam logic [23:0] QspiDeviceId  = 24'hA10003;
   localparam logic [6:0]  I2cDeviceAddr = 7'h50;

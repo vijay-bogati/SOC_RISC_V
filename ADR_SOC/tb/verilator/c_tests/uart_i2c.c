@@ -69,12 +69,11 @@ static void test_uart1(void) {
   reg_rw_check32("UART1 MCR writes and reads back", U1 + UART_MCR, mcr_patterns, 6, 0xFF);
 
   reg_write32(U1 + UART_LCR, UART_LCR_8N1 | UART_LCR_DLAB);
-  // Unlike a 16550, this UART decodes only DLL and DLM for reads while the divisor latch is
-  // open: an LCR read takes its unmapped-register branch and returns 0.
+  // The divisor latch replaces only the first two registers (bug B30, fixed 2026-12-20).
   uint64_t traps_before = trap_count;
   uint32_t lcr_open = reg_read32(U1 + UART_LCR) & 0xFF;
   uint64_t lcr_traps = trap_count - traps_before;
-  check_value("UART1 LCR reads 0 with the divisor latch open (not decoded)", lcr_open, 0x00);
+  check_value("UART1 LCR reads back with the divisor latch open", lcr_open, UART_LCR_8N1 | UART_LCR_DLAB);
   uart_puts("        traps on that read: ");
   uart_puthex(lcr_traps);
   uart_puts("\n");

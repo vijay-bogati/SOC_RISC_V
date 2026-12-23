@@ -635,6 +635,8 @@ module fpnew_cast_multi #(
         logic [FP_WIDTH-1:0] special_res;
         special_res = info_q.is_zero
                       ? input_sign_q << FP_WIDTH-1 // signed zero
+                      : info_q.is_inf // ADR fix B26: infinity converts exactly, no flags
+                      ? {input_sign_q, QNAN_EXPONENT, {MAN_BITS{1'b0}}}
                       : {1'b0, QNAN_EXPONENT, QNAN_MANTISSA}; // qNaN
 
         // Initialize special result with ones (NaN-box)
@@ -649,6 +651,7 @@ module fpnew_cast_multi #(
   // Detect special case from source format, I2F casts don't produce a special result
   assign fp_result_is_special = ~src_is_int_q & (info_q.is_zero |
                                                  info_q.is_nan |
+                                                 info_q.is_inf | // ADR fix B26
                                                  ~info_q.is_boxed);
 
   // Signalling input NaNs raise invalid flag, otherwise no flags set

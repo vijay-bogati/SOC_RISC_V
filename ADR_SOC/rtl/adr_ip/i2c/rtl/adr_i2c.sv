@@ -11,7 +11,7 @@
 // register wrapper with an APB one, keeping the same register map, and adds the interrupt.
 //
 // Registers (32-bit, word offsets):
-//   0x00 STATUS      [0] busy  [1] bus_cont  [2] bus_act  [3] miss_ack (write 1 to clear)
+//   0x00 STATUS      [0] busy  [1] bus_cont  [2] bus_act  [3] miss_ack, set once per transfer (write 1 to clear)
 //                    [8] cmd_empty  [9] cmd_full  [10] cmd_ovf (write 1 to clear)
 //                    [11] wr_empty  [12] wr_full  [13] wr_ovf (write 1 to clear)
 //                    [14] rd_empty  [15] rd_full
@@ -63,6 +63,11 @@ module adr_i2c #(
   localparam logic [4:0] RegIrqEnable = 5'h10;
   localparam logic [4:0] RegIrqStatus = 5'h14;
 
+  // Registers are decoded on the word address: PADDR is a byte address and PSTRB picks the byte
+  // lanes, so a byte write to offset 0x0D reaches PRESCALE[15:8] (bug B31).
+  logic [4:0] reg_addr;
+  assign reg_addr = {paddr_i[4:2], 2'b00};
+
   logic rst;  // the third-party blocks use a synchronous active-high reset
   assign rst = ~rst_ni;
 
@@ -80,6 +85,7 @@ module adr_i2c #(
   logic [4:0]  cmd_bits_q;  // {stop, write_multiple, write, read, start}, last command written
   logic [15:0] prescale_q;
   logic        missed_ack_q, cmd_ovf_q, wr_ovf_q, done_q, busy_q;
+  logic        nack_seen_q;  // ADR fix 112: a missed ACK was already counted in this transfer
   logic [3:0]  irq_enable_q;
 
   // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -94,7 +100,7 @@ module adr_i2c #(
 
   assign cmd_wr_address = pstrb_i[0] ? pwdata_i[6:0] : cmd_address_q;
   assign cmd_wr_bits    = pwdata_i[12:8];
-  assign cmd_push       = write && (paddr_i == RegCommand) && pstrb_i[1] && (|cmd_wr_bits);
+  assign cmd_push       = write && (reg_addr == RegCommand) && pstrb_i[1] && (|cmd_wr_bits);
 
   axis_fifo #(
     .DEPTH        ( FifoDepth ),
@@ -140,7 +146,7 @@ module adr_i2c #(
   logic [7:0] wr_data;
   logic       wr_valid, wr_ready, wr_last;
 
-  assign wr_push = write && (paddr_i == RegData) && pstrb_i[0];
+  assign wr_push = write && (reg_addr == RegData) && pstrb_i[0];
 
   axis_fifo #(
     .DEPTH        ( FifoDepth ),
@@ -185,7 +191,7 @@ module adr_i2c #(
   logic [7:0] rx_data;
   logic       rx_valid, rx_last, rx_pop;
 
-  assign rx_pop = read && (paddr_i == RegData) && rx_valid;
+  assign rx_pop = read && (reg_addr == RegData) && rx_valid;
 
   axis_fifo #(
     .DEPTH        ( FifoDepth ),
@@ -273,14 +279,14 @@ module adr_i2c #(
   // Write-1-to-clear requests, from STATUS or IRQ_STATUS.
   logic clear_missed_ack, clear_cmd_ovf, clear_wr_ovf, clear_done;
   assign clear_missed_ack = write && pstrb_i[0] &&
-                            (((paddr_i == RegStatus) && pwdata_i[3]) ||
-                             ((paddr_i == RegIrqStatus) && pwdata_i[1]));
-  assign clear_cmd_ovf    = write && (paddr_i == RegStatus) && pstrb_i[1] && pwdata_i[10];
-  assign clear_wr_ovf     = write && (paddr_i == RegStatus) && pstrb_i[1] && pwdata_i[13];
-  assign clear_done       = write && (paddr_i == RegIrqStatus) && pstrb_i[0] && pwdata_i[0];
+                            (((reg_addr == RegStatus) && pwdata_i[3]) ||
+                             ((reg_addr == RegIrqStatus) && pwdata_i[1]));
+  assign clear_cmd_ovf    = write && (reg_addr == RegStatus) && pstrb_i[1] && pwdata_i[10];
+  assign clear_wr_ovf     = write && (reg_addr == RegStatus) && pstrb_i[1] && pwdata_i[13];
+  assign clear_done       = write && (reg_addr == RegIrqStatus) && pstrb_i[0] && pwdata_i[0];
 
   always_comb begin
-    unique case (paddr_i)
+    unique case (reg_addr)
       RegStatus:    prdata_o = {16'b0, status};
       RegCommand:   prdata_o = {19'b0, cmd_bits_q[4], cmd_bits_q[3], cmd_bits_q[2], cmd_bits_q[1],
                                 cmd_bits_q[0], 1'b0, cmd_address_q};
@@ -299,6 +305,7 @@ module adr_i2c #(
       cmd_bits_q    <= '0;
       prescale_q    <= DefaultPrescale;
       missed_ack_q  <= 1'b0;
+      nack_seen_q   <= 1'b0;
       cmd_ovf_q     <= 1'b0;
       wr_ovf_q      <= 1'b0;
       done_q        <= 1'b0;
@@ -306,18 +313,23 @@ module adr_i2c #(
       irq_enable_q  <= '0;
       irq_o         <= 1'b0;
     end else begin
-      if (write && paddr_i == RegCommand) begin
+      if (write && reg_addr == RegCommand) begin
         if (pstrb_i[0]) cmd_address_q <= pwdata_i[6:0];
         if (pstrb_i[1]) cmd_bits_q    <= cmd_wr_bits;
       end
-      if (write && paddr_i == RegPrescale) begin
+      if (write && reg_addr == RegPrescale) begin
         if (pstrb_i[0]) prescale_q[7:0]  <= pwdata_i[7:0];
         if (pstrb_i[1]) prescale_q[15:8] <= pwdata_i[15:8];
       end
-      if (write && paddr_i == RegIrqEnable && pstrb_i[0]) irq_enable_q <= pwdata_i[3:0];
+      if (write && reg_addr == RegIrqEnable && pstrb_i[0]) irq_enable_q <= pwdata_i[3:0];
 
       // A new event wins over a clear in the same cycle, so it is never lost.
-      missed_ack_q <= (missed_ack_q && !clear_missed_ack) || missed_ack;
+      // ADR fix 112: the engine keeps sending the data byte after an unacknowledged address, so
+      // one failed transfer gives two missed ACKs. Count only the first, until the controller
+      // has released the bus and is idle.
+      missed_ack_q <= (missed_ack_q && !clear_missed_ack) || (missed_ack && !nack_seen_q);
+      if (missed_ack)                nack_seen_q <= 1'b1;
+      else if (!bus_control && !busy) nack_seen_q <= 1'b0;
       cmd_ovf_q    <= (cmd_ovf_q && !clear_cmd_ovf) || (cmd_push && !cmd_in_ready);
       wr_ovf_q     <= (wr_ovf_q && !clear_wr_ovf) || (wr_push && !wr_in_ready);
 

@@ -51,6 +51,7 @@ module obi_uart_tx #()
   //--Statemachine-TSR-Signals--------------------------------------------------------------------
   logic tsr_empty;
   logic tsr_finish;
+  logic load_next;  // ADR fix B29: take the next character, if there is one
   logic [7:0] tsr_q, tsr_d;
   logic [2:0] tsr_count_q, tsr_count_d;
 
@@ -111,6 +112,7 @@ module obi_uart_tx #()
     tsr_count_d   = tsr_count_q; //TSR
     tsr_finish    = 1'b0;        //TSR
     tsr_empty     = 1'b0;        //TSR
+    load_next     = 1'b0;
 
     //--------------------------------------------------------------------------------------------
     // Word Length
@@ -169,19 +171,7 @@ module obi_uart_tx #()
         tsr_count_d = 1'b0;
         tsr_empty   = 1'b1;
 
-        if (reg_read_i.fcr.fifo_en) begin
-          if (~fifo_empty & baud_rate_edge_i) begin // Read FIFO into TSR
-            tsr_d    = fifo_data_o;
-            fifo_pop = 1'b1;
-            state_d  = TXSTART;
-          end
-        end else begin
-          if (thr_full_q & baud_rate_edge_i) begin // Read THR into TSR
-            tsr_d      = reg_read_i.thr.char_tx & word_len_mask;
-            thr_full_d = 1'b0;
-            state_d    = TXSTART;
-          end
-        end
+        load_next   = baud_rate_edge_i;
       end
 
       TXSTART: begin
@@ -214,33 +204,50 @@ module obi_uart_tx #()
         end
       end
 
+      // ADR fix B29: LCR bit 2 was inverted (0 sent two stop bits, 1 sent one). Now 0 sends one and
+      // 1 sends two, and the next character starts right at the end of the last stop bit. With 5
+      // bits, where a 16550 sends one and a half, two are sent, as before for that format's longer
+      // setting; a receiver checks only the first. double_rate_edge_i is no longer used.
       TXSTOP1: begin
         txd_d = 1'b1;
-        if (reg_read_i.lcr.stop_bits) begin
-          // next transaction starts on next baud_rate_edge_i
-          state_d = TXIDLE;
-        end else if (baud_rate_edge_i) begin
+        if (baud_rate_edge_i) begin
+          if (reg_read_i.lcr.stop_bits) begin
             state_d = TXSTOP2;
+          end else begin
+            state_d   = TXIDLE;
+            load_next = 1'b1;
+          end
         end
       end
 
       TXSTOP2: begin
         txd_d = 1'b1;
-        if (word_len_bits == 3'b100) begin
-          // 1.5 stop bits
-          if(double_rate_edge_i) begin
-              state_d = TXIDLE;
-              // TODO: Change active edge to the other double_rate edge to have true 1.5b stop bit
-              // Since RX is a bit flexible this still works but degreades performance minimally
-              // only for a config with 1.5b stop bits.
-          end
-        end else begin
-          state_d = TXIDLE;
+        if (baud_rate_edge_i) begin
+          state_d   = TXIDLE;
+          load_next = 1'b1;
         end
       end
 
       default: state_d = TXIDLE;
     endcase
+
+    if (load_next) begin
+      if (reg_read_i.fcr.fifo_en) begin
+        if (~fifo_empty) begin // Read FIFO into TSR
+          tsr_d       = fifo_data_o;
+          tsr_count_d = '0;
+          fifo_pop    = 1'b1;
+          state_d     = TXSTART;
+        end
+      end else begin
+        if (thr_full_q) begin // Read THR into TSR
+          tsr_d       = reg_read_i.thr.char_tx & word_len_mask;
+          tsr_count_d = '0;
+          thr_full_d  = 1'b0;
+          state_d     = TXSTART;
+        end
+      end
+    end
 
   ////////////////////////////////////////////////////////////////////////////////////////////////
   // FIFO Combinational //

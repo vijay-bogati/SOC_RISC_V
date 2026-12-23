@@ -1,0 +1,207 @@
+# /***************************************************************
+#  Project name                  : ADR SoC
+#  File Name                     : adr_conn_table.csv
+#  Module/class Name             : -
+#  Author                        : Vijay Bogati
+#  Description                   : Connectivity table: what must connect to what in the ADR SoC, proven by adr_conn.py
+# ***************************************************************/
+# Each row: sink == source, while 'when' holds (empty = always), for every value of the free signals.
+# Names: <instance path>.<pin> of a blackboxed block, ports of the level, or internal wires of the level.
+# Numbers: SRC_*, *_BASE and SYS_CLK_* come from tb/common/c_lib/adr_soc_map.h (what software uses);
+# pin functions and PWM numbering from docs/MICROARCHITECTURE.md (13.6 and the PWM section).
+# Do not use the % operator inside $( ): %name% marks an alias.
+level,id,each,when,sink,source,note
+#
+# ==== Level adr_soc_top: end-to-end wiring; every leaf block is a blackbox ====
+@blackbox,adr_soc_top,adr_rst_gen adr_debug adr_mem_subsys adr_dma adr_eth adr_usb
+@blackbox,adr_soc_top,cva6 axi_atop_filter clint plic_top axi_xbar axi_err_slv axi_dw_converter axi_to_axi_lite axi_lite_to_apb
+@blackbox,adr_soc_top,pulp_clock_gating apb_uart apb_gpio apb_spi_master adr_i2c adr_pinmux
+@blackbox,adr_soc_top,sync apb_timer apb_adv_timer adr_wdt adr_aes adr_bus_monitor adr_sysctrl adr_adc_ctrl adr_otp_ctrl adr_aon_timer
+# APB slots of the bridge (internal numbering; the address rules below tie each slot to its software base)
+@const,SLOT_UART0,0
+@const,SLOT_UART1,1
+@const,SLOT_GPIO,2
+@const,SLOT_TIMER,3
+@const,SLOT_PLIC,4
+@const,SLOT_SPI,5
+@const,SLOT_QSPI,6
+@const,SLOT_I2C,7
+@const,SLOT_PWM,8
+@const,SLOT_WDT,9
+@const,SLOT_AES,10
+@const,SLOT_BMON,11
+@const,SLOT_SYS,12
+@const,SLOT_DMA,13
+@const,SLOT_MUX,14
+@const,SLOT_ADC,15
+@const,SLOT_OTP,16
+@const,SLOT_AON,17
+@const,SLOT_ETH,18
+@const,SLOT_USB,19
+@const,SLOT_DDR,20
+@const,SLOT_SIZE,0x1000
+@const,PLIC_SIZE,0x4000000
+@const,DDR_CTRL_SIZE,0x10000
+# Bit layout of the APB request (64-bit address: paddr pprot psel penable pwrite pwdata pstrb), reply
+# (pready prdata pslverr) and address rule (idx start end); the @width rows guard these numbers.
+@const,REQ_W,106
+@const,PSEL_BIT,38
+@const,RESP_W,34
+@const,RULE_W,160
+@width,adr_soc_top,i_interconnect.i_apb_bridge.i_to_apb.apb_req_o,2226
+@width,adr_soc_top,i_interconnect.i_apb_bridge.i_to_apb.apb_resp_i,714
+@width,adr_soc_top,i_interconnect.i_apb_bridge.i_to_apb.addr_map_i,3360
+@width,adr_soc_top,i_core.i_plic.irq_sources_i,30
+@alias,REQ,i_interconnect.i_apb_bridge.i_to_apb.apb_req_o
+@alias,RESP,i_interconnect.i_apb_bridge.i_to_apb.apb_resp_i
+@alias,RULES,i_interconnect.i_apb_bridge.i_to_apb.addr_map_i
+@alias,CLKEN,i_periph.i_sysctrl.clk_en_o
+@alias,PLIC,i_core.i_plic.irq_sources_i
+@alias,SYSRST,i_rst_gen.sys_rst_no
+#
+# ---- Interrupts: block pin to PLIC source input (bit = source - 1), PLIC and CLINT to the CPU ----
+adr_soc_top,irq_uart0,,,%PLIC%[$(SRC_UART0-1)],i_lsio.i_uart0.INT,UART0
+adr_soc_top,irq_uart1,,,%PLIC%[$(SRC_UART1-1)],i_lsio.i_uart1.INT,UART1
+adr_soc_top,irq_gpio,,,%PLIC%[$(SRC_GPIO-1)],i_lsio.i_gpio.interrupt,GPIO
+adr_soc_top,irq_spi,,,%PLIC%[$(SRC_SPI-1)],|i_lsio.i_spi.events_o,SPI: threshold or end of transfer
+adr_soc_top,irq_qspi,,,%PLIC%[$(SRC_QSPI-1)],|i_lsio.i_qspi.events_o,QSPI: threshold or end of transfer
+adr_soc_top,irq_i2c,,,%PLIC%[$(SRC_I2C-1)],i_lsio.i_i2c.irq_o,I2C
+adr_soc_top,irq_timer,k=0..7,,%PLIC%[$(SRC_TIMER0-1+k)],i_periph.i_timer.irq_o[$(2*k)] | i_periph.i_timer.irq_o[$(2*k+1)],timer k: overflow or compare
+adr_soc_top,irq_pwm,k=0..3,,%PLIC%[$(SRC_PWM0-1+k)],i_periph.i_pwm.events_o[$(k)],PWM timer k
+adr_soc_top,irq_wdt,,,%PLIC%[$(SRC_WDT-1)],i_periph.i_wdt.irq_o,watchdog
+adr_soc_top,irq_aes,,,%PLIC%[$(SRC_AES-1)],i_periph.i_aes.irq_o,AES
+adr_soc_top,irq_bmon,,,%PLIC%[$(SRC_BMON-1)],i_periph.i_bus_monitor.irq_o,bus error monitor
+adr_soc_top,irq_dma,,,%PLIC%[$(SRC_DMA-1)],i_dma.irq_o,DMA
+adr_soc_top,irq_adc,,,%PLIC%[$(SRC_ADC-1)],i_periph.i_adc.irq_o,ADC
+adr_soc_top,irq_otp,,,%PLIC%[$(SRC_OTP-1)],i_periph.i_otp.irq_o,OTP
+adr_soc_top,irq_aon,,,%PLIC%[$(SRC_AON-1)],i_periph.i_aon_timer.irq_o,always-on timer
+adr_soc_top,irq_eth,,,%PLIC%[$(SRC_ETH-1)],i_eth.irq_o,Ethernet
+adr_soc_top,irq_usb,,,%PLIC%[$(SRC_USB-1)],i_usb.irq_o,USB
+adr_soc_top,irq_reserved,,,"{%PLIC%[29], %PLIC%[28], %PLIC%[12]}",3'b000,"sources 13, 29 and 30 are reserved and held low"
+adr_soc_top,irq_edge,,,i_core.i_plic.le_i,30'd$((1<<(SRC_GPIO-1)) | (1<<(SRC_SPI-1)) | (1<<(SRC_QSPI-1)) | (0xF<<(SRC_PWM0-1)) | (0xFF<<(SRC_TIMER0-1))),"edge sources: GPIO, SPI, QSPI, PWM 0-3, timers 0-7 (one-clock pulses); the rest level"
+adr_soc_top,irq_cpu_ext,,,i_core.i_cpu.irq_i,i_core.i_plic.eip_targets_o,PLIC target 0 (machine) and 1 (supervisor)
+adr_soc_top,irq_cpu_timer,,,i_core.i_cpu.time_irq_i,i_core.i_clint.timer_irq_o,machine timer interrupt
+adr_soc_top,irq_cpu_soft,,,i_core.i_cpu.ipi_i,i_core.i_clint.ipi_o,machine software interrupt
+adr_soc_top,dbg_req,,,i_core.i_cpu.debug_req_i,i_debug.debug_req_o,debug halt request
+#
+# ---- Gated clocks: CLK_EN bit to its gate, gate output to the block ----
+adr_soc_top,clk_en_uart1,,,i_lsio.i_gate_uart1.en_i,%CLKEN%[$(bit(SYS_CLK_UART1))],
+adr_soc_top,clk_en_spi,,,i_lsio.i_gate_spi.en_i,%CLKEN%[$(bit(SYS_CLK_SPI))],
+adr_soc_top,clk_en_qspi,,,i_lsio.i_gate_qspi.en_i,%CLKEN%[$(bit(SYS_CLK_QSPI))],
+adr_soc_top,clk_en_i2c,,,i_lsio.i_gate_i2c.en_i,%CLKEN%[$(bit(SYS_CLK_I2C))],
+adr_soc_top,clk_en_gpio,,,i_lsio.i_gate_gpio.en_i,%CLKEN%[$(bit(SYS_CLK_GPIO))],
+adr_soc_top,clk_en_pwm,,,i_periph.i_gate_pwm.en_i,%CLKEN%[$(bit(SYS_CLK_PWM))],
+adr_soc_top,clk_en_timer,,,i_periph.i_gate_timer.en_i,%CLKEN%[$(bit(SYS_CLK_TIMER))],
+adr_soc_top,clk_en_aes,,,i_periph.i_gate_aes.en_i,%CLKEN%[$(bit(SYS_CLK_AES))],
+adr_soc_top,clk_en_adc,,,i_periph.i_gate_adc.en_i,%CLKEN%[$(bit(SYS_CLK_ADC))],
+adr_soc_top,clk_gate_in,,,"{i_lsio.i_gate_uart1.clk_i, i_lsio.i_gate_spi.clk_i, i_lsio.i_gate_qspi.clk_i, i_lsio.i_gate_i2c.clk_i, i_lsio.i_gate_gpio.clk_i, i_periph.i_gate_pwm.clk_i, i_periph.i_gate_timer.clk_i, i_periph.i_gate_aes.clk_i, i_periph.i_gate_adc.clk_i}",{9{clk_i}},every gate is fed by the system clock
+adr_soc_top,clk_gate_test,,,"{i_lsio.i_gate_uart1.test_en_i, i_lsio.i_gate_spi.test_en_i, i_lsio.i_gate_qspi.test_en_i, i_lsio.i_gate_i2c.test_en_i, i_lsio.i_gate_gpio.test_en_i, i_periph.i_gate_pwm.test_en_i, i_periph.i_gate_timer.test_en_i, i_periph.i_gate_aes.test_en_i, i_periph.i_gate_adc.test_en_i}",9'b0,no test override on any gate
+adr_soc_top,clk_uart1,,,i_lsio.i_uart1.CLK,i_lsio.i_gate_uart1.clk_o,
+adr_soc_top,clk_spi,,,i_lsio.i_spi.HCLK,i_lsio.i_gate_spi.clk_o,
+adr_soc_top,clk_qspi,,,i_lsio.i_qspi.HCLK,i_lsio.i_gate_qspi.clk_o,
+adr_soc_top,clk_i2c,,,i_lsio.i_i2c.clk_i,i_lsio.i_gate_i2c.clk_o,
+adr_soc_top,clk_gpio,,,i_lsio.i_gpio.HCLK,i_lsio.i_gate_gpio.clk_o,
+adr_soc_top,clk_pwm,,,i_periph.i_pwm.HCLK,i_periph.i_gate_pwm.clk_o,
+adr_soc_top,clk_timer,,,i_periph.i_timer.HCLK,i_periph.i_gate_timer.clk_o,
+adr_soc_top,clk_aes,,,i_periph.i_aes.clk_i,i_periph.i_gate_aes.clk_o,
+adr_soc_top,clk_adc,,,i_periph.i_adc.clk_i,i_periph.i_gate_adc.clk_o,
+adr_soc_top,clk_free,,,"{i_lsio.i_uart0.CLK, i_lsio.i_pinmux.clk_i, i_periph.i_wdt.clk_i, i_periph.i_bus_monitor.clk_i, i_periph.i_sysctrl.clk_i, i_periph.i_otp.clk_i, i_periph.i_aon_timer.clk_i, i_core.i_cpu.clk_i, i_core.i_plic.clk_i, i_core.i_clint.clk_i, i_interconnect.i_xbar.clk_i, i_dma.clk_i, i_eth.clk_i, i_usb.clk_i, i_mem.clk_i, i_debug.clk_i, i_rst_gen.clk_i}",{17{clk_i}},"blocks that are never gated (console UART, pin mux, watchdog, monitor, system control, OTP, always-on timer, CPU, fabric)"
+adr_soc_top,clk_other,,,"{i_usb.usb_clk_i, i_eth.tx_clk_i, i_eth.rx_clk_i, i_rst_gen.usb_clk_i, i_rst_gen.eth_tx_clk_i, i_rst_gen.eth_rx_clk_i}","{usb_clk_i, eth_tx_clk_i, eth_rx_clk_i, usb_clk_i, eth_tx_clk_i, eth_rx_clk_i}",USB and Ethernet clocks
+#
+# ---- Resets ----
+adr_soc_top,rst_sys,,,"{i_core.i_cpu.rst_ni, i_core.i_plic.rst_ni, i_core.i_clint.rst_ni, i_interconnect.i_xbar.rst_ni, i_lsio.i_uart0.RSTN, i_lsio.i_uart1.RSTN, i_lsio.i_gpio.HRESETn, i_lsio.i_spi.HRESETn, i_lsio.i_qspi.HRESETn, i_lsio.i_i2c.rst_ni, i_lsio.i_pinmux.rst_ni, i_periph.i_timer.HRESETn, i_periph.i_pwm.HRESETn, i_periph.i_wdt.rst_ni, i_periph.i_aes.rst_ni, i_periph.i_bus_monitor.rst_ni, i_periph.i_sysctrl.sys_rst_ni, i_periph.i_adc.rst_ni, i_periph.i_otp.rst_ni, i_dma.rst_ni, i_eth.rst_ni, i_usb.rst_ni, i_mem.rst_ni, i_debug.sys_rst_ni}",{24{%SYSRST%}},every block on the system reset
+adr_soc_top,rst_por,,,"{i_rst_gen.rst_ni, i_debug.rst_ni, i_periph.i_sysctrl.por_rst_ni, i_periph.i_aon_timer.por_rst_ni}",{4{rst_ni}},"power-on reset only: the debug module, the reset cause and the always-on timer survive system resets"
+adr_soc_top,rst_eth,,,"{i_eth.tx_rst_ni, i_eth.rx_rst_ni}","{i_rst_gen.eth_tx_rst_no, i_rst_gen.eth_rx_rst_no}",Ethernet clock-domain resets
+adr_soc_top,rst_usb,,,i_usb.usb_rst_ni,i_rst_gen.usb_rst_no,USB clock-domain reset
+adr_soc_top,rst_ndm,,,"{i_rst_gen.debug_reset_i, i_periph.i_sysctrl.debug_reset_i}",{2{i_debug.debug_reset_o}},debugger ndmreset to the reset generator and the reset cause
+adr_soc_top,rst_req,,,i_rst_gen.system_reset_req_i,i_periph.i_sysctrl.system_reset_req_o,software or watchdog reset request
+adr_soc_top,rst_wdt,,,i_periph.i_sysctrl.wdt_reset_i,i_periph.i_wdt.reset_req_o,watchdog reset request to system control
+adr_soc_top,rst_drain,,,"{i_mem.ddr_drain_i, i_rst_gen.ddr_idle_i, i_periph.i_sysctrl.ddr_drain_timeout_i}","{i_rst_gen.ddr_drain_o, i_mem.ddr_idle_o, i_rst_gen.ddr_drain_timeout_o}",DDR drain before a warm reset
+#
+# ---- APB: address rule per slot (software base), PSEL to the block, reply back to the bridge ----
+adr_soc_top,map_uart0,,,%RULES%[$(RULE_W*SLOT_UART0+RULE_W-1):$(RULE_W*SLOT_UART0)],"{32'd$(SLOT_UART0), 64'd$(UART0_BASE), 64'd$(UART0_BASE+SLOT_SIZE)}",
+adr_soc_top,map_uart1,,,%RULES%[$(RULE_W*SLOT_UART1+RULE_W-1):$(RULE_W*SLOT_UART1)],"{32'd$(SLOT_UART1), 64'd$(UART1_BASE), 64'd$(UART1_BASE+SLOT_SIZE)}",
+adr_soc_top,map_gpio,,,%RULES%[$(RULE_W*SLOT_GPIO+RULE_W-1):$(RULE_W*SLOT_GPIO)],"{32'd$(SLOT_GPIO), 64'd$(GPIO_BASE), 64'd$(GPIO_BASE+SLOT_SIZE)}",
+adr_soc_top,map_timer,,,%RULES%[$(RULE_W*SLOT_TIMER+RULE_W-1):$(RULE_W*SLOT_TIMER)],"{32'd$(SLOT_TIMER), 64'd$(TIMER_BASE), 64'd$(TIMER_BASE+SLOT_SIZE)}",
+adr_soc_top,map_plic,,,%RULES%[$(RULE_W*SLOT_PLIC+RULE_W-1):$(RULE_W*SLOT_PLIC)],"{32'd$(SLOT_PLIC), 64'd$(PLIC_BASE), 64'd$(PLIC_BASE+PLIC_SIZE)}",
+adr_soc_top,map_spi,,,%RULES%[$(RULE_W*SLOT_SPI+RULE_W-1):$(RULE_W*SLOT_SPI)],"{32'd$(SLOT_SPI), 64'd$(SPI_BASE), 64'd$(SPI_BASE+SLOT_SIZE)}",
+adr_soc_top,map_qspi,,,%RULES%[$(RULE_W*SLOT_QSPI+RULE_W-1):$(RULE_W*SLOT_QSPI)],"{32'd$(SLOT_QSPI), 64'd$(QSPI_BASE), 64'd$(QSPI_BASE+SLOT_SIZE)}",
+adr_soc_top,map_i2c,,,%RULES%[$(RULE_W*SLOT_I2C+RULE_W-1):$(RULE_W*SLOT_I2C)],"{32'd$(SLOT_I2C), 64'd$(I2C_BASE), 64'd$(I2C_BASE+SLOT_SIZE)}",
+adr_soc_top,map_pwm,,,%RULES%[$(RULE_W*SLOT_PWM+RULE_W-1):$(RULE_W*SLOT_PWM)],"{32'd$(SLOT_PWM), 64'd$(PWM_BASE), 64'd$(PWM_BASE+SLOT_SIZE)}",
+adr_soc_top,map_wdt,,,%RULES%[$(RULE_W*SLOT_WDT+RULE_W-1):$(RULE_W*SLOT_WDT)],"{32'd$(SLOT_WDT), 64'd$(WDT_BASE), 64'd$(WDT_BASE+SLOT_SIZE)}",
+adr_soc_top,map_aes,,,%RULES%[$(RULE_W*SLOT_AES+RULE_W-1):$(RULE_W*SLOT_AES)],"{32'd$(SLOT_AES), 64'd$(AES_BASE), 64'd$(AES_BASE+SLOT_SIZE)}",
+adr_soc_top,map_bmon,,,%RULES%[$(RULE_W*SLOT_BMON+RULE_W-1):$(RULE_W*SLOT_BMON)],"{32'd$(SLOT_BMON), 64'd$(BMON_BASE), 64'd$(BMON_BASE+SLOT_SIZE)}",
+adr_soc_top,map_sys,,,%RULES%[$(RULE_W*SLOT_SYS+RULE_W-1):$(RULE_W*SLOT_SYS)],"{32'd$(SLOT_SYS), 64'd$(SYS_BASE), 64'd$(SYS_BASE+SLOT_SIZE)}",
+adr_soc_top,map_dma,,,%RULES%[$(RULE_W*SLOT_DMA+RULE_W-1):$(RULE_W*SLOT_DMA)],"{32'd$(SLOT_DMA), 64'd$(DMA_BASE), 64'd$(DMA_BASE+SLOT_SIZE)}",
+adr_soc_top,map_mux,,,%RULES%[$(RULE_W*SLOT_MUX+RULE_W-1):$(RULE_W*SLOT_MUX)],"{32'd$(SLOT_MUX), 64'd$(MUX_BASE), 64'd$(MUX_BASE+SLOT_SIZE)}",
+adr_soc_top,map_adc,,,%RULES%[$(RULE_W*SLOT_ADC+RULE_W-1):$(RULE_W*SLOT_ADC)],"{32'd$(SLOT_ADC), 64'd$(ADC_BASE), 64'd$(ADC_BASE+SLOT_SIZE)}",
+adr_soc_top,map_otp,,,%RULES%[$(RULE_W*SLOT_OTP+RULE_W-1):$(RULE_W*SLOT_OTP)],"{32'd$(SLOT_OTP), 64'd$(OTP_BASE), 64'd$(OTP_BASE+SLOT_SIZE)}",
+adr_soc_top,map_aon,,,%RULES%[$(RULE_W*SLOT_AON+RULE_W-1):$(RULE_W*SLOT_AON)],"{32'd$(SLOT_AON), 64'd$(AON_BASE), 64'd$(AON_BASE+SLOT_SIZE)}",
+adr_soc_top,map_eth,,,%RULES%[$(RULE_W*SLOT_ETH+RULE_W-1):$(RULE_W*SLOT_ETH)],"{32'd$(SLOT_ETH), 64'd$(ETH_BASE), 64'd$(ETH_BASE+SLOT_SIZE)}",
+adr_soc_top,map_usb,,,%RULES%[$(RULE_W*SLOT_USB+RULE_W-1):$(RULE_W*SLOT_USB)],"{32'd$(SLOT_USB), 64'd$(USB_BASE), 64'd$(USB_BASE+SLOT_SIZE)}",
+adr_soc_top,map_ddr,,,%RULES%[$(RULE_W*SLOT_DDR+RULE_W-1):$(RULE_W*SLOT_DDR)],"{32'd$(SLOT_DDR), 64'd$(DDR_CTRL_BASE), 64'd$(DDR_CTRL_BASE+DDR_CTRL_SIZE)}",
+adr_soc_top,psel_uart0,,,i_lsio.i_uart0.PSEL,%REQ%[$(REQ_W*SLOT_UART0+PSEL_BIT)],
+adr_soc_top,psel_uart1,,,i_lsio.i_uart1.PSEL,%REQ%[$(REQ_W*SLOT_UART1+PSEL_BIT)],
+adr_soc_top,psel_gpio,,,i_lsio.i_gpio.PSEL,%REQ%[$(REQ_W*SLOT_GPIO+PSEL_BIT)],
+adr_soc_top,psel_timer,,,i_periph.i_timer.PSEL,%REQ%[$(REQ_W*SLOT_TIMER+PSEL_BIT)],
+adr_soc_top,psel_spi,,,i_lsio.i_spi.PSEL,%REQ%[$(REQ_W*SLOT_SPI+PSEL_BIT)],
+adr_soc_top,psel_qspi,,,i_lsio.i_qspi.PSEL,%REQ%[$(REQ_W*SLOT_QSPI+PSEL_BIT)],
+adr_soc_top,psel_i2c,,,i_lsio.i_i2c.psel_i,%REQ%[$(REQ_W*SLOT_I2C+PSEL_BIT)],
+adr_soc_top,psel_pwm,,,i_periph.i_pwm.PSEL,%REQ%[$(REQ_W*SLOT_PWM+PSEL_BIT)],
+adr_soc_top,psel_wdt,,,i_periph.i_wdt.psel_i,%REQ%[$(REQ_W*SLOT_WDT+PSEL_BIT)],
+adr_soc_top,psel_aes,,,i_periph.i_aes.psel_i,%REQ%[$(REQ_W*SLOT_AES+PSEL_BIT)],
+adr_soc_top,psel_bmon,,,i_periph.i_bus_monitor.psel_i,%REQ%[$(REQ_W*SLOT_BMON+PSEL_BIT)],
+adr_soc_top,psel_sys,,,i_periph.i_sysctrl.psel_i,%REQ%[$(REQ_W*SLOT_SYS+PSEL_BIT)],
+adr_soc_top,psel_dma,,,i_dma.psel_i,%REQ%[$(REQ_W*SLOT_DMA+PSEL_BIT)],
+adr_soc_top,psel_mux,,,i_lsio.i_pinmux.psel_i,%REQ%[$(REQ_W*SLOT_MUX+PSEL_BIT)],
+adr_soc_top,psel_adc,,,i_periph.i_adc.psel_i,%REQ%[$(REQ_W*SLOT_ADC+PSEL_BIT)],
+adr_soc_top,psel_otp,,,i_periph.i_otp.psel_i,%REQ%[$(REQ_W*SLOT_OTP+PSEL_BIT)],
+adr_soc_top,psel_aon,,,i_periph.i_aon_timer.psel_i,%REQ%[$(REQ_W*SLOT_AON+PSEL_BIT)],
+adr_soc_top,psel_eth,,,i_eth.psel_i,%REQ%[$(REQ_W*SLOT_ETH+PSEL_BIT)],
+adr_soc_top,psel_usb,,,i_usb.psel_i,%REQ%[$(REQ_W*SLOT_USB+PSEL_BIT)],
+adr_soc_top,req_ddr,,,i_mem.ddr_apb_req_i,%REQ%[$(REQ_W*SLOT_DDR+REQ_W-1):$(REQ_W*SLOT_DDR)],whole request of the DDR controller slot
+adr_soc_top,resp_uart0,,,%RESP%[$(RESP_W*SLOT_UART0+RESP_W-1):$(RESP_W*SLOT_UART0)],"{i_lsio.i_uart0.PREADY, i_lsio.i_uart0.PRDATA, i_lsio.i_uart0.PSLVERR}",ungated
+adr_soc_top,resp_uart1,,%CLKEN%[$(bit(SYS_CLK_UART1))],%RESP%[$(RESP_W*SLOT_UART1+RESP_W-1):$(RESP_W*SLOT_UART1)],"{i_lsio.i_uart1.PREADY, i_lsio.i_uart1.PRDATA, i_lsio.i_uart1.PSLVERR}",clock on
+adr_soc_top,resp_gpio,,%CLKEN%[$(bit(SYS_CLK_GPIO))],%RESP%[$(RESP_W*SLOT_GPIO+RESP_W-1):$(RESP_W*SLOT_GPIO)],"{i_lsio.i_gpio.PREADY, i_lsio.i_gpio.PRDATA, i_lsio.i_gpio.PSLVERR}",clock on
+adr_soc_top,resp_timer,,%CLKEN%[$(bit(SYS_CLK_TIMER))],%RESP%[$(RESP_W*SLOT_TIMER+RESP_W-1):$(RESP_W*SLOT_TIMER)],"{i_periph.i_timer.PREADY, i_periph.i_timer.PRDATA, i_periph.i_timer.PSLVERR}",clock on
+adr_soc_top,resp_spi,,%CLKEN%[$(bit(SYS_CLK_SPI))],%RESP%[$(RESP_W*SLOT_SPI+RESP_W-1):$(RESP_W*SLOT_SPI)],"{i_lsio.i_spi.PREADY, i_lsio.i_spi.PRDATA, i_lsio.i_spi.PSLVERR}",clock on
+adr_soc_top,resp_qspi,,%CLKEN%[$(bit(SYS_CLK_QSPI))],%RESP%[$(RESP_W*SLOT_QSPI+RESP_W-1):$(RESP_W*SLOT_QSPI)],"{i_lsio.i_qspi.PREADY, i_lsio.i_qspi.PRDATA, i_lsio.i_qspi.PSLVERR}",clock on
+adr_soc_top,resp_i2c,,%CLKEN%[$(bit(SYS_CLK_I2C))],%RESP%[$(RESP_W*SLOT_I2C+RESP_W-1):$(RESP_W*SLOT_I2C)],"{i_lsio.i_i2c.pready_o, i_lsio.i_i2c.prdata_o, i_lsio.i_i2c.pslverr_o}",clock on
+adr_soc_top,resp_pwm,,%CLKEN%[$(bit(SYS_CLK_PWM))],%RESP%[$(RESP_W*SLOT_PWM+RESP_W-1):$(RESP_W*SLOT_PWM)],"{i_periph.i_pwm.PREADY, i_periph.i_pwm.PRDATA, i_periph.i_pwm.PSLVERR}",clock on
+adr_soc_top,resp_wdt,,,%RESP%[$(RESP_W*SLOT_WDT+RESP_W-1):$(RESP_W*SLOT_WDT)],"{i_periph.i_wdt.pready_o, i_periph.i_wdt.prdata_o, i_periph.i_wdt.pslverr_o}",ungated
+adr_soc_top,resp_aes,,%CLKEN%[$(bit(SYS_CLK_AES))],%RESP%[$(RESP_W*SLOT_AES+RESP_W-1):$(RESP_W*SLOT_AES)],"{i_periph.i_aes.pready_o, i_periph.i_aes.prdata_o, i_periph.i_aes.pslverr_o}",clock on
+adr_soc_top,resp_bmon,,,%RESP%[$(RESP_W*SLOT_BMON+RESP_W-1):$(RESP_W*SLOT_BMON)],"{i_periph.i_bus_monitor.pready_o, i_periph.i_bus_monitor.prdata_o, i_periph.i_bus_monitor.pslverr_o}",ungated
+adr_soc_top,resp_sys,,,%RESP%[$(RESP_W*SLOT_SYS+RESP_W-1):$(RESP_W*SLOT_SYS)],"{i_periph.i_sysctrl.pready_o, i_periph.i_sysctrl.prdata_o, i_periph.i_sysctrl.pslverr_o}",ungated
+adr_soc_top,resp_dma,,,%RESP%[$(RESP_W*SLOT_DMA+RESP_W-1):$(RESP_W*SLOT_DMA)],"{i_dma.pready_o, i_dma.prdata_o, i_dma.pslverr_o}",ungated
+adr_soc_top,resp_mux,,,%RESP%[$(RESP_W*SLOT_MUX+RESP_W-1):$(RESP_W*SLOT_MUX)],"{i_lsio.i_pinmux.pready_o, i_lsio.i_pinmux.prdata_o, i_lsio.i_pinmux.pslverr_o}",ungated
+adr_soc_top,resp_adc,,%CLKEN%[$(bit(SYS_CLK_ADC))],%RESP%[$(RESP_W*SLOT_ADC+RESP_W-1):$(RESP_W*SLOT_ADC)],"{i_periph.i_adc.pready_o, i_periph.i_adc.prdata_o, i_periph.i_adc.pslverr_o}",clock on
+adr_soc_top,resp_otp,,,%RESP%[$(RESP_W*SLOT_OTP+RESP_W-1):$(RESP_W*SLOT_OTP)],"{i_periph.i_otp.pready_o, i_periph.i_otp.prdata_o, i_periph.i_otp.pslverr_o}",ungated
+adr_soc_top,resp_aon,,,%RESP%[$(RESP_W*SLOT_AON+RESP_W-1):$(RESP_W*SLOT_AON)],"{i_periph.i_aon_timer.pready_o, i_periph.i_aon_timer.prdata_o, i_periph.i_aon_timer.pslverr_o}",ungated
+adr_soc_top,resp_eth,,,%RESP%[$(RESP_W*SLOT_ETH+RESP_W-1):$(RESP_W*SLOT_ETH)],"{1'b1, i_eth.prdata_o, 1'b0}","ungated; the Ethernet block is always ready and never answers an error"
+adr_soc_top,resp_usb,,,%RESP%[$(RESP_W*SLOT_USB+RESP_W-1):$(RESP_W*SLOT_USB)],"{i_usb.pready_o, i_usb.prdata_o, i_usb.pslverr_o}",ungated
+adr_soc_top,resp_ddr,,,%RESP%[$(RESP_W*SLOT_DDR+RESP_W-1):$(RESP_W*SLOT_DDR)],i_mem.ddr_apb_resp_o,ungated
+adr_soc_top,gated_uart1,,!%CLKEN%[$(bit(SYS_CLK_UART1))],%RESP%[$(RESP_W*SLOT_UART1+RESP_W-1):$(RESP_W*SLOT_UART1)],"{1'b1, 32'h0, 1'b1}","clock off: ready, read data 0, slave error"
+adr_soc_top,gated_gpio,,!%CLKEN%[$(bit(SYS_CLK_GPIO))],%RESP%[$(RESP_W*SLOT_GPIO+RESP_W-1):$(RESP_W*SLOT_GPIO)],"{1'b1, 32'h0, 1'b1}",clock off
+adr_soc_top,gated_timer,,!%CLKEN%[$(bit(SYS_CLK_TIMER))],%RESP%[$(RESP_W*SLOT_TIMER+RESP_W-1):$(RESP_W*SLOT_TIMER)],"{1'b1, 32'h0, 1'b1}",clock off
+adr_soc_top,gated_spi,,!%CLKEN%[$(bit(SYS_CLK_SPI))],%RESP%[$(RESP_W*SLOT_SPI+RESP_W-1):$(RESP_W*SLOT_SPI)],"{1'b1, 32'h0, 1'b1}",clock off
+adr_soc_top,gated_qspi,,!%CLKEN%[$(bit(SYS_CLK_QSPI))],%RESP%[$(RESP_W*SLOT_QSPI+RESP_W-1):$(RESP_W*SLOT_QSPI)],"{1'b1, 32'h0, 1'b1}",clock off
+adr_soc_top,gated_i2c,,!%CLKEN%[$(bit(SYS_CLK_I2C))],%RESP%[$(RESP_W*SLOT_I2C+RESP_W-1):$(RESP_W*SLOT_I2C)],"{1'b1, 32'h0, 1'b1}",clock off
+adr_soc_top,gated_pwm,,!%CLKEN%[$(bit(SYS_CLK_PWM))],%RESP%[$(RESP_W*SLOT_PWM+RESP_W-1):$(RESP_W*SLOT_PWM)],"{1'b1, 32'h0, 1'b1}",clock off
+adr_soc_top,gated_aes,,!%CLKEN%[$(bit(SYS_CLK_AES))],%RESP%[$(RESP_W*SLOT_AES+RESP_W-1):$(RESP_W*SLOT_AES)],"{1'b1, 32'h0, 1'b1}",clock off
+adr_soc_top,gated_adc,,!%CLKEN%[$(bit(SYS_CLK_ADC))],%RESP%[$(RESP_W*SLOT_ADC+RESP_W-1):$(RESP_W*SLOT_ADC)],"{1'b1, 32'h0, 1'b1}",clock off
+#
+# ---- Pads, pin mux inputs and dedicated pins ----
+adr_soc_top,pads,,,"{gpio_out_o, gpio_dir_o}","{i_lsio.i_pinmux.pad_out_o, i_lsio.i_pinmux.pad_dir_o}",the 16 pads are driven by the pin mux only
+adr_soc_top,mux_gpio,,,"{i_lsio.i_pinmux.gpio_out_i, i_lsio.i_pinmux.gpio_dir_i}","{i_lsio.i_gpio.gpio_out, i_lsio.i_gpio.gpio_dir}",select 0 or 3: GPIO
+adr_soc_top,mux_func1,,,"{i_lsio.i_pinmux.func1_out_i, i_lsio.i_pinmux.func1_dir_i}","{8'h00, pwm_o, 16'h00FF}","function 1: pad p (0-7) = PWM p, output; pads 8-15 output 0, input"
+adr_soc_top,mux_func2,,,"{i_lsio.i_pinmux.func2_out_i, i_lsio.i_pinmux.func2_dir_i}","{12'h000, i_lsio.i_spi.spi_sdo0, i_lsio.i_spi.spi_csn0, i_lsio.i_spi.spi_clk, i_lsio.i_uart1.SOUT, 16'h000F}","function 2: pad 0 UART1 TX, 1 SPI SCLK, 2 SPI CSN0, 3 SPI MOSI, output; pads 4-15 output 0, input"
+adr_soc_top,pwm_pins,,,pwm_o,"{i_periph.i_pwm.ch_3_o[1:0], i_periph.i_pwm.ch_2_o[1:0], i_periph.i_pwm.ch_1_o[1:0], i_periph.i_pwm.ch_0_o[1:0]}",PWM p = timer p/2 channel p&1
+adr_soc_top,gpio_in,,,i_lsio.i_gpio.gpio_in,gpio_in_i,pad inputs reach the GPIO block
+adr_soc_top,uart_pins,,,"{uart0_tx_o, uart1_tx_o, i_lsio.i_uart0.SIN, i_lsio.i_uart1.SIN}","{i_lsio.i_uart0.SOUT, i_lsio.i_uart1.SOUT, uart0_rx_i, uart1_rx_i}",dedicated UART pins
+adr_soc_top,spi_pins,,,"{spi_sclk_o, spi_csn_o, spi_mosi_o, i_lsio.i_spi.spi_sdi1}","{i_lsio.i_spi.spi_clk, i_lsio.i_spi.spi_csn3, i_lsio.i_spi.spi_csn2, i_lsio.i_spi.spi_csn1, i_lsio.i_spi.spi_csn0, i_lsio.i_spi.spi_sdo0, spi_miso_i}",dedicated SPI pins (MISO on data input 1)
+#
+# ==== Level adr_pinmux: each pad carries the function that its select field reads back ====
+adr_pinmux,pad_gpio,p=0..15,paddr_i[2] == 1'd$(p//8) && (prdata_o[$(2*(p&7)+1):$(2*(p&7))] == 2'd0 || prdata_o[$(2*(p&7)+1):$(2*(p&7))] == 2'd3),"{pad_out_o[$(p)], pad_dir_o[$(p)]}","{gpio_out_i[$(p)], gpio_dir_i[$(p)]}",select 0 or 3
+adr_pinmux,pad_func1,p=0..15,paddr_i[2] == 1'd$(p//8) && prdata_o[$(2*(p&7)+1):$(2*(p&7))] == 2'd1,"{pad_out_o[$(p)], pad_dir_o[$(p)]}","{func1_out_i[$(p)], func1_dir_i[$(p)]}",select 1
+adr_pinmux,pad_func2,p=0..15,paddr_i[2] == 1'd$(p//8) && prdata_o[$(2*(p&7)+1):$(2*(p&7))] == 2'd2,"{pad_out_o[$(p)], pad_dir_o[$(p)]}","{func2_out_i[$(p)], func2_dir_i[$(p)]}",select 2
+adr_pinmux,readback_high,,,prdata_o[31:16],16'h0000,upper half of each select register reads 0

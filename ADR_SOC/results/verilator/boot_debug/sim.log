@@ -1,0 +1,15 @@
+[TB] boot pins 0
+  PASS  JTAG: debugger writes the check word while the CPU waits in the boot ROM
+  PASS  JTAG: check word reads back over the system bus
+
+AD  PASS  JTAG: debugger writes the go word
+[JTAG] 0 failed
+R SoC boot under debugger control test
+  PASS  boot pins select the debugger
+  PASS  debugger wrote the go word
+  PASS  debugger wrote the check word before go
+All checks passed
+
+[TB] RESULT: PASS (76366 cycles)
+[TOP] VERDICT: PASS
+- tb/verilator/tb_top.sv:386: Verilog $finish

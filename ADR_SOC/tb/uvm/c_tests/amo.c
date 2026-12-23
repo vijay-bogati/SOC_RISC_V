@@ -82,9 +82,7 @@ int main(void) {
     uint64_t recorded = ((uint64_t)reg_read32(BMON + BMON_ADDR_HI) << 32) | reg_read32(BMON + BMON_ADDR_LO);
     check_parts(targets[t].name, 0, "bus monitor: address of the first AMO recorded", recorded == addr);
     if (recorded != addr) {
-      uart_puts("        recorded address ");
-      uart_puthex(recorded);
-      uart_puts("\n");
+      tb_print_hex("      recorded address", recorded);
     }
     reg_write32(BMON + BMON_STATUS, BMON_CLEAR_ALL);
   }

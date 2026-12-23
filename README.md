@@ -76,7 +76,8 @@ Any other address returns a decode error from the crossbar's error target. Becau
   - asynchronous FIFOs for Ethernet;
   - an asynchronous TL-UL FIFO for USB;
   - 2-flop synchronizers for every asynchronous input.
-- **Open-source IP, kept clean.** Third-party code is kept exactly as upstream released it. ADR needs three kinds of change, each kept outside the upstream files and documented with its reason:
+- **Open-source IP, kept clean.** Third-party code is pinned to upstream versions, and every change is documented with its reason:
+  - bug fixes made in place, each marked in the file with its bug number;
   - backported upstream fixes (the debug module's system bus access fixes from riscv-dbg v0.5.0);
   - simulator-compatibility copies, with formal equivalence proofs;
   - one synthesis drop-in.
@@ -111,13 +112,17 @@ The bench surrounds the chip with small, readable device models on its pins and 
 | `timers` | PWM, watchdog and watchdog reset | 18 |
 | `aes` | AES with FIPS-197 vectors | 17 |
 | `sys` | Bus error monitor, system control, reset causes | 23 |
-| `eth` | Ethernet MAC and PCS, frames through the SerDes loopback | 18 |
+| `eth` | Ethernet MAC and PCS, frames through the SerDes loopback, error frames | 23 |
 | `usb` | USB device against the host model | 12 |
 | `ddr` | DDR4 from CPU and DMA, atomics, code running from DDR4 | 18 |
 
-These are the 11 regression tests, with **235 self-checks**, all passing on Verilator. The latest summary is [`ADR_SOC/results/summary_verilator.txt`](ADR_SOC/results/summary_verilator.txt).
+These are the 11 regression tests, with **240 self-checks**, all passing on Verilator. The latest summary is [`ADR_SOC/results/summary_verilator.txt`](ADR_SOC/results/summary_verilator.txt).
 
-Further tests (`dma`, `misc`, `uart_i2c`, `i2c`, `amo`) cover DMA and cache coherency, the pin mux, ADC, OTP and the always-on timer, clock gating, and atomics to targets that reject them.
+Eleven further tests cover DMA and cache coherency, the pin mux, ADC, OTP and always-on timer, clock gating, atomics and LR/SC, supervisor mode with Sv39 paging, resets during traffic, and boot from QSPI flash or a debugger. All 22 tests pass on Verilator, with 522 checks.
+
+The **RISC-V architecture tests** (riscv-arch-test, checked against Spike) also run on the SoC: 382 of 415 pass, 14 fail (floating-point divide and square root, a known limit of the third-party unit) and 19 are skipped (instructions this CPU does not have). The SoC's connections are proven formally (`make conn`).
+
+Every bug found, with its fix and its test, is in the [bug list](ADR_SOC/docs/pdf/ADR_BUG_LIST.pdf).
 
 ### UVM SoC environment
 
@@ -175,7 +180,8 @@ Requirements: Verilator 5.020, `riscv64-unknown-elf-gcc`, `make`, `g++`, `python
 ADR is a working base in simulation, not yet a chip.
 - There is no timing closure, FPGA or silicon result.
 - The analog parts (DDR4 PHY, SerDes, USB transceiver, ADC, OTP macro) are modelled in the testbench.
-- Supervisor mode, the MMU and a Linux boot have not been run.
+- 50 MHz is not met yet on the open-source sky130 library, and coverage is not closed.
+- A Linux boot has not been run.
 
 Every known gap is tracked, item by item, in [`LIMITATIONS.md`](ADR_SOC/docs/LIMITATIONS.md); the current verification state is in [`STATUS.md`](ADR_SOC/docs/STATUS.md).
 

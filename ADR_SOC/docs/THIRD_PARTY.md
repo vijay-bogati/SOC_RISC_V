@@ -1,6 +1,6 @@
 # Third-party IP
 
-Every source file under `rtl/third_party_ip/` is unmodified upstream code, apart from the rename described below and the generated DDR4 core, pinned to the versions below, though files have moved from their upstream folders. Each block keeps its license files and file headers; where several upstream projects share a folder, their licenses are named `LICENSE.<project>`. Only the files the design compiles are kept, plus all license files. Symlinks were copied as regular files, because the shared folder cannot store symlinks.
+Every source file under `rtl/third_party_ip/` is unmodified upstream code, apart from the rename described below, the generated DDR4 core and the bug fixes listed under "Bug fixes made in place", pinned to the versions below, though files have moved from their upstream folders. Each block keeps its license files and file headers; where several upstream projects share a folder, their licenses are named `LICENSE.<project>`. Only the files the design compiles are kept, plus all license files. Symlinks were copied as regular files, because the shared folder cannot store symlinks.
 
 | Block | Path | Upstream | Version / commit | License |
 |---|---|---|---|---|
@@ -61,6 +61,24 @@ Copy `<output folder>/gateware/litedram_core.v` to `ddr/rtl/`, and `<output fold
 
 `verilog-ethernet` and `common_cells` both define a module called `lfsr`, with different ports, and both are needed. In `ethernet/rtl`, the Ethernet one is renamed `eth_lfsr`: the file `lfsr.v` became `eth_lfsr.v`, and the instances are renamed in `axis_baser_rx_64.v`, `axis_baser_tx_64.v`, `eth_phy_10g_rx_if.v` and `eth_phy_10g_tx_if.v`. Nothing else in those files differs from upstream. Reapply this if the block is ever updated.
 
+## Bug fixes made in place (all simulators and synthesis, 2026-12-17)
+
+These files are changed where they are, so every flow uses the fixed text. Each change is marked in the file with a comment `ADR fix B<n>` (bug numbers as in the bug list) and keeps the upstream license header. The unmodified upstream files are kept outside the tree, so a later upgrade can compare against them. On an upgrade, check whether upstream has fixed each bug, then drop or re-apply the change.
+
+| File | Bugs | Change |
+|---|---|---|
+| `cva6/core/cvfpu/src/fpnew_fma.sv` | B23 | The underflow flag is decided by IEEE 754 tininess after rounding (unbounded exponent range), from a rounding one bit finer than the subnormal result. Values are unchanged. Owner's choice 2026-12-17 (option b): patch this, do not upgrade CVFPU. |
+| `cva6/core/cvfpu/src/fpnew_cast_multi.sv` | B26 | An infinity converted between FP formats is a special result (the same infinity, no flags), instead of going down the overflow path. |
+| `uart/rtl/obi_uart_rx.sv` | B13 to B18, B24, B27 | Break, framing error and LSR clear as in a 16550; FIFO reset empties the holding register; one zero byte per break; the trigger level counts the holding register; the parity verdict is cleared at each start bit. |
+| `uart/rtl/obi_uart_tx.sv` | B29 | LCR bit 2 = 0 sends one stop bit and 1 sends two (it was inverted). |
+| `uart/rtl/obi_uart_interrupts.sv` | B19, B25 | Line status and received data interrupts follow the status bits; THR empty is an event, cleared by an IIR read that reports it or by a THR write. |
+| `uart/rtl/obi_uart_baudgen.sv`, `obi_uart_pkg.sv`, `obi_uart_register.sv` | limitation 11, B28, B30 and the above | Divisor 1 allowed, with an exact 16-clock bit (B28: the baud counter's overflow no longer costs a clock); register fields the fixes above need; the registers other than DLL and DLM stay readable with DLAB set (B30). |
+| `common/axi_riscv_atomics/src/axi_res_tbl.sv` | B33 | A store-conditional that fails its check ends the reservation of its ID. |
+| `ethernet/rtl/axis_baser_rx_64.v` | B20 | A bad sync header on the first data block after the start block ends the frame as bad. |
+| `cva6/common/local/util/instr_tracer.sv` (simulation only) | B22 | The trace loop waits on `@(posedge pck)`, so each instruction is logged once. |
+
+What still deviates from IEEE 754 in CVFPU (division and square root accuracy) is listed in `LIMITATIONS.md`; fixing it needs a newer CVFPU, which is an owner decision.
+
 ## Backported upstream fixes (all simulators and synthesis)
 
 The owner approved this on 2026-11-16. Unlike the simulator-compatibility copies below, these copies change the design, so every simulator and synthesis use them. `sim/adr_soc.f` lists them before the `-y .../debug/rtl` library folder, so they replace the upstream modules of the same name. The upstream files in `debug/rtl/` stay unmodified and match v0.4.1 exactly.
@@ -112,9 +130,9 @@ When riscv-dbg is updated to v0.5.0 or later, delete `debug/backport/` and its l
 
 ## Modified copies for the commercial simulators (Questa, VCS, Xcelium)
 
-The owner approved modifying third-party files this way on 2026-11-05, on condition that each change and its reason are documented here. The upstream files in `rtl/third_party_ip/` stay unmodified, and Verilator uses them. The commercial-simulator flows compile the copies in `sim/compat_fixes/` instead: Questa through `sim/questa.f`, VCS and Xcelium through `sim/vcs.f` / `sim/xcelium.f` and a design list the Makefile generates with the CVA6 write buffer replaced, because those simulators stop on a module defined twice. The changes keep the same logic (formal equivalence below); on any simulator, every test should give the same cycle count as on Verilator. Each copy keeps its upstream license and adds a note at the top.
+The owner approved modifying third-party files this way on 2026-11-05, on condition that each change and its reason are documented here. The upstream files in `rtl/third_party_ip/` stay unmodified, and Verilator uses them. Questa compiles the copies in `sim/compat_fixes/` instead, through `sim/questa.f`, so it simulates slightly different text for these three files. The VCS and Xcelium flows (`SIM=vcs`, `SIM=xcelium`, set up 2026-11-18 and not run here) use the same copies, through `sim/vcs.f` / `sim/xcelium.f` and a design list the Makefile generates with the CVA6 write buffer replaced, because those simulators stop on a module defined twice. Both changes are meant to keep the same logic; the check is that every test gives the same cycle count as on Verilator. The copies were made for Questa 2021.2_1. Each copy keeps its upstream license and adds a note at the top.
 
-Retry the upstream files when moving to a newer Questa (the copies were made for Questa 2021.2_1), and delete a copy if it is no longer needed. Reapply these changes if the upstream versions are ever updated.
+Retry the upstream files when moving to a newer Questa, and delete a copy if it is no longer needed. Reapply these changes if the upstream versions are ever updated.
 
 ### `sim/compat_fixes/id_queue.sv`
 Upstream: `common/common_cells/src/id_queue.sv` (`dc555643`).

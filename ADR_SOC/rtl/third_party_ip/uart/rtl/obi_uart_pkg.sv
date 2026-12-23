@@ -25,7 +25,8 @@ package obi_uart_pkg;
     RXDATA,
     RXPAR,
     RXSTOP,
-    RXRESYNCHRONIZE
+    RXRESYNCHRONIZE,
+    RXBREAK          // ADR fix B16: after a break, wait for the line to go high
   } state_type_rx_e;
 
   // TX FSM states
@@ -218,6 +219,9 @@ package obi_uart_pkg;
     dll_bits_t dll;
     dlm_bits_t dlm;
     // read/write indicators
+    // ADR fix B19: status registers for level interrupts
+    lsr_bits_t lsr;
+    msr_bits_t msr;
     logic      obi_read_rhr;
     logic      obi_read_isr;
     logic      obi_read_lsr;

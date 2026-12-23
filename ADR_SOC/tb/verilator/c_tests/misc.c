@@ -33,21 +33,40 @@ void adr_irq_clear(uint32_t id) {
 }
 
 // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-// Pin mux. Pads 0-7 loop back to pads 8-15 in the testbench.
+// Pin mux. With the GPIO loopback, pads 0-7 loop back to pads 8-15 on the board. On the UVM
+// bench without it, the VIP samples pads 0-7 on the pins (board_mode in adr_lib.h); without
+// either (Verilator, LOOPBACK=none) the pad checks are skipped.
 // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+#define GPIO_MODE board_mode(LB_GPIO)
+// VIP mode: pads 0-7 driven high, as the VIP sees them on the pins.
+static uint32_t pads_vip(void) {
+  return board_req(BRQ_GPIO_SAMPLE, 0) & 0xFF;
+}
+
 static void test_pinmux(void) {
   reg_write32(GPIO + GPIO_EN, 0xFFFF);
   reg_write32(GPIO + GPIO_DIR, 0x00FF);
   reg_write32(GPIO + GPIO_OUT, 0x0003);
   delay_loops(SETTLE);
-  check("pads default to GPIO", reg_read32(MUX + MUX_LOW) == 0 && reg_read32(MUX + MUX_HIGH) == 0 &&
-                                    ((reg_read32(GPIO + GPIO_IN) >> 8) & 0x3) == 0x3);
+  if (GPIO_MODE == BOARD_LOOP)
+    check("pads default to GPIO", reg_read32(MUX + MUX_LOW) == 0 && reg_read32(MUX + MUX_HIGH) == 0 &&
+                                      ((reg_read32(GPIO + GPIO_IN) >> 8) & 0x3) == 0x3);
+  else if (GPIO_MODE == BOARD_VIP)
+    check("pads default to GPIO", reg_read32(MUX + MUX_LOW) == 0 && reg_read32(MUX + MUX_HIGH) == 0 &&
+                                      (pads_vip() & 0x3) == 0x3);
+  else
+    check_skip("pads default to GPIO", "gpio");
 
   // Function 1 on pad 0 is PWM 0, which is idle and low, so the pad must drop.
   reg_write32(MUX + MUX_LOW, 0x0001);
   reg_check32("mux register reads back", MUX + MUX_LOW, 0x0001);
   delay_loops(SETTLE);
-  reg_check_mask32("function 1 replaces GPIO on its pad only", GPIO + GPIO_IN, 0x0300, 0x0200);
+  if (GPIO_MODE == BOARD_LOOP)
+    reg_check_mask32("function 1 replaces GPIO on its pad only", GPIO + GPIO_IN, 0x0300, 0x0200);
+  else if (GPIO_MODE == BOARD_VIP)
+    check("function 1 replaces GPIO on its pad only", (pads_vip() & 0x3) == 0x2);
+  else
+    check_skip("function 1 replaces GPIO on its pad only", "gpio");
 
   // PWM 0 running on pad 0 must toggle pin 8.
   reg_write32(PWM + PWM_CLK_EN, 1);
@@ -58,23 +77,41 @@ static void test_pinmux(void) {
   reg_write32(PWM + PWM_TIM(0) + PWM_CMD, PWM_CMD_RESET);
   reg_write32(PWM + PWM_TIM(0) + PWM_CMD, PWM_CMD_START);
   int high = 0, low = 0;
-  for (int i = 0; i < 200; i++) {
-    if ((reg_read32(GPIO + GPIO_IN) >> 8) & 1) high++;
-    else low++;
+  if (GPIO_MODE == BOARD_LOOP) {
+    for (int i = 0; i < 200; i++) {
+      if ((reg_read32(GPIO + GPIO_IN) >> 8) & 1) high++;
+      else low++;
+    }
+  } else if (GPIO_MODE == BOARD_VIP) {
+    // The first sample starts the window; the second says whether pad 0 changed in it.
+    (void)board_req(BRQ_GPIO_SAMPLE, 0);
+    delay_loops(400);
+    high = low = (board_req(BRQ_GPIO_SAMPLE, 0) >> 16) & 1;
   }
   reg_write32(PWM + PWM_TIM(0) + PWM_CMD, PWM_CMD_STOP);
   reg_write32(PWM + PWM_CLK_EN, 0);
-  check("PWM reaches the pad through the mux", high > 0 && low > 0);
+  if (GPIO_MODE == BOARD_NONE) check_skip("PWM reaches the pad through the mux", "gpio");
+  else check("PWM reaches the pad through the mux", high > 0 && low > 0);
 
   // Function 2 on pad 0 is UART1 transmit, which idles high.
   reg_write32(GPIO + GPIO_OUT, 0x0000);
   reg_write32(MUX + MUX_LOW, 0x0002);
   delay_loops(SETTLE);
-  reg_check_mask32("function 2 on pad 0 carries UART1 transmit", GPIO + GPIO_IN, 0x0100, 0x0100);
+  if (GPIO_MODE == BOARD_LOOP)
+    reg_check_mask32("function 2 on pad 0 carries UART1 transmit", GPIO + GPIO_IN, 0x0100, 0x0100);
+  else if (GPIO_MODE == BOARD_VIP)
+    check("function 2 on pad 0 carries UART1 transmit", (pads_vip() & 1) == 1);
+  else
+    check_skip("function 2 on pad 0 carries UART1 transmit", "gpio");
 
   reg_write32(MUX + MUX_LOW, 0);
   delay_loops(SETTLE);
-  reg_check_mask32("selecting GPIO again restores the pad", GPIO + GPIO_IN, 0x0100, 0);
+  if (GPIO_MODE == BOARD_LOOP)
+    reg_check_mask32("selecting GPIO again restores the pad", GPIO + GPIO_IN, 0x0100, 0);
+  else if (GPIO_MODE == BOARD_VIP)
+    check("selecting GPIO again restores the pad", (pads_vip() & 1) == 0);
+  else
+    check_skip("selecting GPIO again restores the pad", "gpio");
   reg_write32(GPIO + GPIO_DIR, 0);
 }
 

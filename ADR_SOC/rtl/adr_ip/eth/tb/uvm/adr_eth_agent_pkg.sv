@@ -25,6 +25,13 @@
 // preamble and delimiter, data blocks, terminate block, then one idle block), scrambled with the
 // same scrambler. It appends the frame check sequence unless the item's append_fcs is 0. Frames
 // shorter than 60 bytes before the FCS are padded with zeros, as a MAC does.
+// Error injection (driver, per item): bad_fcs sends the frame with one bit of its FCS flipped;
+// bad_sync_in_frame gives one data block of the frame an invalid sync header (2'b00): data block
+// bad_sync_block, counted from 1 (the block after the start block, the default);
+// bad_sync_blocks > 0 sends that many blocks with an invalid sync header instead of a frame;
+// no_pad sends a short frame as it is (a runt), with its FCS. A test that injects errors first
+// adds them to cfg.bad_fcs_expected, cfg.bad_sync_expected or cfg.runt_expected: the receive
+// monitor then reports that many as expected, not as errors.
 
 package adr_eth_agent_pkg;
 
@@ -59,14 +66,49 @@ package adr_eth_agent_pkg;
     return ~crc;
   endfunction
 
+  // Self-check of the VIP against published data (review G5):
+  //   the CRC-32 of IEEE 802.3 over the ASCII string "123456789" is 32'hCBF43926 (the standard
+  //     check value of this CRC);
+  //   the CRC over a frame followed by its FCS, least significant byte first as the driver sends
+  //     it and the monitor expects it, is the constant 32'h2144DF1C (the published residue
+  //     32'hDEBB20E3 with the final inversion applied).
+  // Returns 1 when both hold; msg says what was checked or what failed.
+  function automatic bit eth_vip_selftest(output string msg);
+    logic [7:0]  text [$] = '{8'h31, 8'h32, 8'h33, 8'h34, 8'h35, 8'h36, 8'h37, 8'h38, 8'h39};
+    logic [31:0] check = crc32(text, text.size());
+    logic [31:0] residue;
+    if (check !== 32'hCBF4_3926) begin
+      msg = $sformatf("CRC-32 of \"123456789\" is %h, published check value cbf43926", check);
+      return 1'b0;
+    end
+    for (int i = 0; i < 4; i++) text.push_back(check[8*i +: 8]);
+    residue = crc32(text, text.size());
+    if (residue !== 32'h2144_DF1C) begin
+      msg = $sformatf("CRC-32 over data and FCS is %h, the published residue gives 2144df1c", residue);
+      return 1'b0;
+    end
+    msg = "CRC-32 check value cbf43926 and FCS residue 2144df1c";
+    return 1'b1;
+  endfunction
+
   class adr_eth_item extends uvm_sequence_item;
     logic [7:0] bytes [$];  // destination address to frame check sequence, without the preamble
     bit         fcs_ok;
     bit         append_fcs = 1'b1;  // driver only: bytes stop before the FCS, the driver adds it
+    bit         bad_fcs;            // driver only: flip one bit of the FCS it adds
+    bit         bad_sync_in_frame;  // driver only: sync header 00 on data block bad_sync_block
+    int unsigned bad_sync_block = 1; // driver only: 1 = the first data block, after the start block
+    bit         no_pad;             // driver only: do not pad a short frame to 60 bytes
+    int unsigned bad_sync_blocks;   // driver only: send this many blocks with sync header 00, no frame
 
     `uvm_object_utils_begin(adr_eth_item)
       `uvm_field_queue_int(bytes, UVM_ALL_ON)
       `uvm_field_int(fcs_ok, UVM_ALL_ON)
+      `uvm_field_int(bad_fcs, UVM_ALL_ON)
+      `uvm_field_int(bad_sync_in_frame, UVM_ALL_ON)
+      `uvm_field_int(bad_sync_block, UVM_ALL_ON)
+      `uvm_field_int(no_pad, UVM_ALL_ON)
+      `uvm_field_int(bad_sync_blocks, UVM_ALL_ON)
     `uvm_object_utils_end
 
     function new(string name = "adr_eth_item");
@@ -87,6 +129,10 @@ package adr_eth_agent_pkg;
 
     virtual adr_eth_serdes_if vif;
     uvm_active_passive_enum   is_active = UVM_PASSIVE;  // active: the driver feeds the receive side
+    // Errors injected on purpose into the receive side, not yet seen by the receive monitor.
+    int unsigned              bad_fcs_expected;
+    int unsigned              bad_sync_expected;
+    int unsigned              runt_expected;
 
     function new(string name = "adr_eth_config");
       super.new(name);
@@ -99,6 +145,7 @@ package adr_eth_agent_pkg;
     uvm_analysis_port #(adr_eth_item) ap;
     adr_eth_config                    cfg;
     int unsigned                      frames, bad_frames, idle_blocks;
+    int unsigned                      expected_errors;  // injected errors seen (receive side)
     bit                               rx_side;      // set by the agent: watch the receive side
     string                            tag = "ETH";  // message tag, "ETH_RX" on the receive side
 
@@ -163,7 +210,11 @@ package adr_eth_agent_pkg;
         return;
       end
       if (hdr != SyncCtrl) begin
-        `uvm_error(tag, $sformatf("bad sync header %b", hdr))
+        if (rx_side && cfg.bad_sync_expected > 0) begin
+          cfg.bad_sync_expected--;
+          expected_errors++;
+          `uvm_info(tag, $sformatf("bad sync header %b, injected", hdr), UVM_HIGH)
+        end else `uvm_error(tag, $sformatf("bad sync header %b", hdr))
         return;
       end
       if (block_type == BlockStart0 || block_type == BlockStart4) begin
@@ -189,8 +240,14 @@ package adr_eth_agent_pkg;
       logic [31:0] fcs;
       int unsigned len;
       if (raw.size() < 7 + 64) begin
-        `uvm_error(tag, $sformatf("frame too short: %0d bytes with preamble", raw.size()))
-        return;
+        if (rx_side && cfg.runt_expected > 0 && raw.size() >= 7 + 5) begin
+          cfg.runt_expected--;
+          expected_errors++;
+          `uvm_info(tag, $sformatf("frame too short: %0d bytes with preamble, injected", raw.size()), UVM_MEDIUM)
+        end else begin
+          `uvm_error(tag, $sformatf("frame too short: %0d bytes with preamble", raw.size()))
+          return;
+        end
       end
       for (int i = 0; i < 6; i++)
         if (raw[i] !== 8'h55) `uvm_error(tag, $sformatf("preamble byte %0d is %2h", i, raw[i]))
@@ -202,16 +259,27 @@ package adr_eth_agent_pkg;
       frames++;
       if (!item.fcs_ok) begin
         bad_frames++;
-        `uvm_error(tag, {"bad frame check sequence: ", item.convert2string()})
+        if (rx_side && cfg.bad_fcs_expected > 0) begin
+          cfg.bad_fcs_expected--;
+          expected_errors++;
+          `uvm_info(tag, {"bad frame check sequence, injected: ", item.convert2string()}, UVM_MEDIUM)
+        end else `uvm_error(tag, {"bad frame check sequence: ", item.convert2string()})
       end
       `uvm_info(tag, item.convert2string(), UVM_HIGH)
       ap.write(item);
     endfunction
 
+    // Errors a test injected but this monitor never saw.
+    function void check_phase(uvm_phase phase);
+      if (rx_side && cfg.bad_fcs_expected + cfg.bad_sync_expected + cfg.runt_expected != 0)
+        `uvm_error(tag, $sformatf("injected errors not seen on the receive side: %0d bad FCS, %0d bad sync headers, %0d runt frames",
+                                  cfg.bad_fcs_expected, cfg.bad_sync_expected, cfg.runt_expected))
+    endfunction
+
     function void report_phase(uvm_phase phase);
-      `uvm_info(tag, $sformatf("%0d frames %s (%0d with a bad FCS), %0d idle blocks", frames,
-                                 rx_side ? "into the chip" : "from the chip",
-                                 bad_frames, idle_blocks), UVM_LOW)
+      `uvm_info(tag, $sformatf("%0d frames %s (%0d with a bad FCS), %0d idle blocks%s", frames,
+                                 rx_side ? "into the chip" : "from the chip", bad_frames, idle_blocks,
+                                 expected_errors ? $sformatf(", %0d injected errors seen", expected_errors) : ""), UVM_LOW)
     endfunction
   endclass
 
@@ -249,10 +317,15 @@ package adr_eth_agent_pkg;
       logic [7:0]  frame [$] = item.bytes;
       logic [63:0] data;
       int unsigned pos = 0;
+      if (item.bad_sync_blocks > 0) begin  // invalid sync headers, idle contents, no frame
+        repeat (item.bad_sync_blocks) blocks.push_back({2'b00, 56'h0, BlockIdle});
+        return;
+      end
       if (item.append_fcs) begin
         logic [31:0] fcs;
-        while (frame.size() < 60) frame.push_back(8'h00);
+        while (frame.size() < 60 && !item.no_pad) frame.push_back(8'h00);
         fcs = crc32(frame, frame.size());
+        if (item.bad_fcs) fcs[0] = ~fcs[0];
         for (int i = 0; i < 4; i++) frame.push_back(fcs[8*i +: 8]);
       end
       blocks.push_back({SyncCtrl, 8'hD5, {6{8'h55}}, BlockStart0});
@@ -266,6 +339,9 @@ package adr_eth_agent_pkg;
       for (int i = 0; pos + i < frame.size(); i++) data[8*(i+1) +: 8] = frame[pos + i];
       blocks.push_back({SyncCtrl, data});
       blocks.push_back({SyncCtrl, 56'h0, BlockIdle});
+      // blocks: start, data blocks 1 to size - 3, terminate, idle
+      if (item.bad_sync_in_frame && item.bad_sync_block >= 1 && item.bad_sync_block + 3 <= blocks.size())
+        blocks[item.bad_sync_block][65:64] = 2'b00;
     endfunction
 
     task run_phase(uvm_phase phase);
@@ -278,7 +354,7 @@ package adr_eth_agent_pkg;
           seq_item_port.try_next_item(item);
           if (item != null) begin
             encode(item);
-            frames++;
+            if (item.bad_sync_blocks == 0) frames++;
             seq_item_port.item_done();
           end
         end
@@ -297,7 +373,10 @@ package adr_eth_agent_pkg;
   class adr_eth_frame_seq extends uvm_sequence #(adr_eth_item);
     `uvm_object_utils(adr_eth_frame_seq)
 
-    logic [7:0] bytes [$];
+    logic [7:0]  bytes [$];
+    // Error injection, as in adr_eth_item (none by default)
+    bit          bad_fcs, bad_sync_in_frame, no_pad;
+    int unsigned bad_sync_block = 1, bad_sync_blocks;
 
     function new(string name = "adr_eth_frame_seq");
       super.new(name);
@@ -306,7 +385,12 @@ package adr_eth_agent_pkg;
     task body();
       req = adr_eth_item::type_id::create("req");
       start_item(req);
-      req.bytes = bytes;
+      req.bytes             = bytes;
+      req.bad_fcs           = bad_fcs;
+      req.bad_sync_in_frame = bad_sync_in_frame;
+      req.bad_sync_block    = bad_sync_block;
+      req.no_pad            = no_pad;
+      req.bad_sync_blocks   = bad_sync_blocks;
       finish_item(req);
     endtask
   endclass

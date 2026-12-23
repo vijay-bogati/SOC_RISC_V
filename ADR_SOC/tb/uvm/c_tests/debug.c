@@ -60,7 +60,7 @@ int main(void) {
     check("program buffer result is visible after resume", s9_value == 42);
     reg_check64("system bus write reached SRAM", MB + MB_SBA_TARGET, SBA_PATTERN);
 
-    reg_write64(MB + MB_FAILURES, (uint64_t)adr_test_end());
+    reg_write64(MB + MB_FAILURES, (uint64_t)adr_test_failures());
     console_flush();  // let the text finish before the reset
     reg_write64(MB + MB_DONE, DONE_VALUE);
     for (;;) {}

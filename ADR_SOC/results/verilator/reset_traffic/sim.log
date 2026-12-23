@@ -1,0 +1,29 @@
+
+ADR SoC reset during traffic test
+  PASS  first boot reports a power-on reset
+All checks passed
+
+ADR SoC reset during traffic test
+  PASS  software reset during traffic: the reset cause is right
+  PASS  software reset during traffic: the DMA channels start idle
+  PASS  software reset during traffic: Ethernet starts idle
+  PASS  software reset during traffic: DMA copies SRAM to DDR and back
+  PASS  software reset during traffic: Ethernet sends and receives a frame
+  PASS  software reset during traffic: the CPU reads and writes SRAM and DDR
+  PASS  software reset during traffic: no bus error recorded
+All checks passed
+
+ADR SoC reset during traffic test
+  PASS  watchdog reset during traffic: the reset cause is right
+  PASS  watchdog reset during traffic: the DMA channels start idle
+  PASS  watchdog reset during traffic: Ethernet starts idle
+  PASS  watchdog reset during traffic: DMA copies SRAM to DDR and back
+  PASS  watchdog reset during traffic: Ethernet sends and receives a frame
+  PASS  watchdog reset during traffic: the CPU reads and writes SRAM and DDR
+  PASS  watchdog reset during traffic: no bus error recorded
+  PASS  no earlier boot failed
+All checks passed
+
+[TB] RESULT: PASS (631253 cycles)
+[TOP] VERDICT: PASS
+- tb/verilator/tb_top.sv:386: Verilog $finish

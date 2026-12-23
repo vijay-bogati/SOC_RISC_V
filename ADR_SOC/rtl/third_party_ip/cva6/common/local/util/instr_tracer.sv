@@ -94,7 +94,9 @@ module instr_tracer #(
     forever begin
       automatic bp_resolve_t bp_instruction = '0;
       // new cycle, we are only interested if reset is de-asserted
-      @(pck) if (rstn !== 1'b1) begin
+      // ADR fix B22: wait on the rising edge only. @(pck) woke on both edges, so every
+      // instruction was logged twice and clk_ticks counted half cycles.
+      @(posedge pck) if (rstn !== 1'b1) begin
         flush();
         continue;
       end

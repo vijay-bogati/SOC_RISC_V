@@ -1,0 +1,48 @@
+
+ADR SoC clock gating test
+  PASS  all peripheral clocks start enabled
+  PASS  UART1: its register holds what is written
+  PASS  UART1: with its clock off, a read gives a bus error
+  PASS  UART1: with its clock off, a write gives a bus error at its address
+  PASS  UART1: its register kept its value and the write was dropped
+  PASS  SPI: its register holds what is written
+  PASS  SPI: with its clock off, a read gives a bus error
+  PASS  SPI: with its clock off, a write gives a bus error at its address
+  PASS  SPI: its register kept its value and the write was dropped
+  PASS  QSPI: its register holds what is written
+  PASS  QSPI: with its clock off, a read gives a bus error
+  PASS  QSPI: with its clock off, a write gives a bus error at its address
+  PASS  QSPI: its register kept its value and the write was dropped
+  PASS  I2C: its register holds what is written
+  PASS  I2C: with its clock off, a read gives a bus error
+  PASS  I2C: with its clock off, a write gives a bus error at its address
+  PASS  I2C: its register kept its value and the write was dropped
+  PASS  PWM: its register holds what is written
+  PASS  PWM: with its clock off, a read gives a bus error
+  PASS  PWM: with its clock off, a write gives a bus error at its address
+  PASS  PWM: its register kept its value and the write was dropped
+  PASS  GPIO: its register holds what is written
+  PASS  GPIO: with its clock off, a read gives a bus error
+  PASS  GPIO: with its clock off, a write gives a bus error at its address
+  PASS  GPIO: its register kept its value and the write was dropped
+  PASS  timer: its register holds what is written
+  PASS  timer: with its clock off, a read gives a bus error
+  PASS  timer: with its clock off, a write gives a bus error at its address
+  PASS  timer: its register kept its value and the write was dropped
+  PASS  AES: its register holds what is written
+  PASS  AES: with its clock off, a read gives a bus error
+  PASS  AES: with its clock off, a write gives a bus error at its address
+  PASS  AES: its register kept its value and the write was dropped
+  PASS  ADC: its register holds what is written
+  PASS  ADC: with its clock off, a read gives a bus error
+  PASS  ADC: with its clock off, a write gives a bus error at its address
+  PASS  ADC: its register kept its value and the write was dropped
+  PASS  timer: its count stops while its clock is off
+  PASS  the two free CLK_EN bits gate nothing
+  PASS  with all nine gated blocks off, the others answer normally
+  PASS  no bus error left over
+All checks passed
+
+[TB] RESULT: PASS (833084 cycles)
+[TOP] VERDICT: PASS
+- tb/verilator/tb_top.sv:386: Verilog $finish

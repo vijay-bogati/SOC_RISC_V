@@ -20,6 +20,13 @@
 // rst_ni is the power-on reset. It resets the JTAG logic and the debug module, so a debugger
 // stays attached while the debug module resets the rest of the SoC through debug_reset_o. The
 // two bus adapters are part of the system and use sys_rst_ni.
+//
+// Warm reset and system bus access (bug B21 fix): the debug module waits for each access it was
+// granted until the response comes. Before a warm reset, adr_rst_gen raises sba_drain_i, which
+// stops new grants, and waits for sba_idle_o. sba_pending_q (power-on reset) is set by a grant and
+// cleared by the response. If the system reset still comes with an access open (drain timeout),
+// the access is ended here with a bus error, so the debugger sees sberror 7 instead of sbbusy
+// stuck at 1 until power-on reset. A request held back by the drain is granted after the reset.
 
 `include "axi/assign.svh"
 
@@ -47,6 +54,9 @@ module adr_debug
   // To the CPU and the reset generator
   output logic       debug_req_o,
   output logic       debug_reset_o, // ndmreset
+  // Warm reset handshake with adr_rst_gen (bug B21 fix)
+  input  logic       sba_drain_i,   // stop granting new system bus accesses
+  output logic       sba_idle_o,    // no system bus access outstanding
   // Target port: debug ROM and scratch memory, at DebugBase
   input  tgt_req_t   slv_req_i,
   output tgt_resp_t  slv_resp_o,
@@ -110,6 +120,14 @@ module adr_debug
   logic        dm_master_err;        // DECERR: sberror 2
   logic        dm_master_other_err;  // SLVERR: sberror 7
   data_t       dm_master_rdata;
+  // Between the debug module (power-on reset) and its bus adapter (system reset), bug B21 fix
+  logic        sba_req;              // request to the adapter, held back while draining
+  logic        sba_req_held_q;       // passed to the adapter last clock and not yet granted
+  logic        sba_rvalid;           // response from the adapter
+  logic        sba_err, sba_other_err;
+  logic        sba_pending_q;        // granted, response not yet back
+  logic        sys_in_reset_q;       // the system reset, sampled on the power-on side
+  logic        sba_abort;            // end an open access with a bus error
 
   dm_top #(
     .NrHarts         ( 1                 ),
@@ -231,10 +249,40 @@ module adr_debug
     end
   end
 
-  assign sba_b_done          = mst_resp_i.b_valid && mst_req_o.b_ready;
-  assign sba_resp            = sba_b_done ? mst_resp_i.b.resp : sba_rresp_q;
-  assign dm_master_err       = dm_master_rvalid && (sba_resp == axi_pkg::RESP_DECERR);
-  assign dm_master_other_err = dm_master_rvalid && (sba_resp == axi_pkg::RESP_SLVERR);
+  assign sba_b_done    = mst_resp_i.b_valid && mst_req_o.b_ready;
+  assign sba_resp      = sba_b_done ? mst_resp_i.b.resp : sba_rresp_q;
+  assign sba_err       = sba_rvalid && (sba_resp == axi_pkg::RESP_DECERR);
+  assign sba_other_err = sba_rvalid && (sba_resp == axi_pkg::RESP_SLVERR);
+
+  // Warm reset handshake (bug B21 fix, see the top of this file). The grant only comes for a
+  // request passed to the adapter, so no grant is counted while draining. The adapter drives
+  // AWVALID/ARVALID from the request, and AXI forbids dropping VALID before READY, so a request
+  // it already presents is kept until its grant; a new one waits. During the system reset the
+  // request is held back as well, so the adapter drives no VALID while in reset.
+  assign sba_req = dm_master_req && sys_rst_ni && (!sba_drain_i || sba_req_held_q);
+
+  always_ff @(posedge clk_i or negedge sys_rst_ni) begin
+    if (!sys_rst_ni)                     sba_req_held_q <= 1'b0;
+    else if (sba_req && !dm_master_gnt) sba_req_held_q <= 1'b1;
+    else                                 sba_req_held_q <= 1'b0;
+  end
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      sba_pending_q  <= 1'b0;
+      sys_in_reset_q <= 1'b0;
+    end else begin
+      sys_in_reset_q <= !sys_rst_ni;
+      if (sba_rvalid || sba_abort)        sba_pending_q <= 1'b0;
+      else if (sba_req && dm_master_gnt) sba_pending_q <= 1'b1;
+    end
+  end
+
+  assign sba_abort           = sba_pending_q && sys_in_reset_q;
+  assign sba_idle_o          = !sba_pending_q;
+  assign dm_master_rvalid    = sba_rvalid || sba_abort;
+  assign dm_master_err       = sba_err && !sba_abort;
+  assign dm_master_other_err = sba_other_err || sba_abort;
 
   axi_adapter #(
     .CVA6Cfg    ( CpuCfg      ),
@@ -244,7 +292,7 @@ module adr_debug
   ) i_debug_master (
     .clk_i,
     .rst_ni ( sys_rst_ni ),
-    .req_i                 ( dm_master_req          ),
+    .req_i                 ( sba_req                ),
     .type_i                ( ariane_pkg::SINGLE_REQ ),
     .amo_i                 ( ariane_pkg::AMO_NONE   ),
     .gnt_o                 ( dm_master_gnt          ),
@@ -254,7 +302,7 @@ module adr_debug
     .be_i                  ( dm_master_be           ),
     .size_i                ( dm_master_size         ),
     .id_i                  ( '0                     ),
-    .valid_o               ( dm_master_rvalid       ),
+    .valid_o               ( sba_rvalid             ),
     .rdata_o               ( dm_master_rdata        ),
     .id_o                  (                        ),
     .critical_word_o       (                        ),

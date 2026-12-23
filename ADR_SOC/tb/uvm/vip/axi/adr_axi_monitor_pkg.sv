@@ -20,6 +20,11 @@
 //   - a write has len+1 W beats with WLAST on the last only; a read has len+1 R beats with RLAST
 //     on the last only.
 // SLVERR and DECERR responses are counted, not reported as errors: tests cause them on purpose.
+// Performance (review G7), over all clocks out of reset: data bytes and beats per direction, the
+// share of clocks with a data beat (busy), and latency in port clocks, average and maximum:
+// reads from the AR handshake to the first and to the last R beat, writes from the AW handshake
+// to B. perf_summary() gives them as one line. Optional limits in the configuration
+// (max_read_latency, max_write_latency, 0 = none): a transaction that takes longer is a UVM error.
 // A reset of the port (rst_n low) drops everything outstanding, including a VALID still waiting
 // for READY.
 
@@ -80,6 +85,8 @@ package adr_axi_monitor_pkg;
 
     virtual adr_axi_if vif;
     string             port_name = "axi";
+    int unsigned       max_read_latency  = 0;  // AR to last R beat, port clocks; 0: no limit
+    int unsigned       max_write_latency = 0;  // AW to B, port clocks; 0: no limit
 
     function new(string name = "adr_axi_config");
       super.new(name);
@@ -92,6 +99,12 @@ package adr_axi_monitor_pkg;
     uvm_analysis_port #(adr_axi_item) ap;
     adr_axi_config                    cfg;
     int unsigned                      reads, writes, atomics, error_responses;
+    // Performance counters (G7)
+    longint                           active_cycles;              // clocks out of reset
+    longint                           r_beats, w_beats, r_bytes, w_bytes;
+    longint                           rd_first_sum, rd_last_sum, wr_sum;
+    longint                           rd_first_max, rd_last_max, wr_max;
+    longint                           rd_count, wr_count;
 
     // Outstanding work: writes waiting for data, data waiting for its AW, writes and reads
     // waiting for responses (per ID, oldest first).
@@ -140,6 +153,7 @@ package adr_axi_monitor_pkg;
           continue;
         end
         cycle++;
+        active_cycles++;
         check_stable();
         take_aw();
         take_w();
@@ -176,6 +190,8 @@ package adr_axi_monitor_pkg;
       if (w_open == null) w_open = adr_axi_item::type_id::create("wdata");
       w_open.wdata.push_back(cfg.vif.mon_cb.w_data);
       w_open.wstrb.push_back(cfg.vif.mon_cb.w_strb);
+      w_beats++;
+      w_bytes += $countones(cfg.vif.mon_cb.w_strb);
       if (cfg.vif.mon_cb.w_last) begin
         w_bursts.push_back(w_open);
         w_open = null;
@@ -240,7 +256,14 @@ package adr_axi_monitor_pkg;
         return;
       end
       item = r_waiting[id][0];
+      if (item.rdata.size() == 0 && item.kind == AxiRead) begin
+        longint first = cycle - item.start_cycle;
+        rd_first_sum += first;
+        if (first > rd_first_max) rd_first_max = first;
+      end
       item.rdata.push_back(cfg.vif.mon_cb.r_data);
+      r_beats++;
+      r_bytes += longint'(1) << item.size;
       item.resp = worse(item.resp, cfg.vif.mon_cb.r_resp);
       if (cfg.vif.mon_cb.r_last !== 1'b1) begin
         if (item.rdata.size() > item.len)
@@ -265,11 +288,27 @@ package adr_axi_monitor_pkg;
     endfunction
 
     function void finish(adr_axi_item item);
+      longint latency = item.end_cycle - item.start_cycle;
       case (item.kind)
         AxiRead:   reads++;
         AxiWrite:  writes++;
         AxiAtomic: atomics++;
       endcase
+      if (item.kind == AxiRead) begin
+        rd_count++;
+        rd_last_sum += latency;
+        if (latency > rd_last_max) rd_last_max = latency;
+        if (cfg.max_read_latency != 0 && latency > cfg.max_read_latency)
+          `uvm_error(cfg.port_name, $sformatf("read took %0d clocks, the limit is %0d: %s", latency,
+                                              cfg.max_read_latency, item.convert2string()))
+      end else if (item.kind == AxiWrite) begin
+        wr_count++;
+        wr_sum += latency;
+        if (latency > wr_max) wr_max = latency;
+        if (cfg.max_write_latency != 0 && latency > cfg.max_write_latency)
+          `uvm_error(cfg.port_name, $sformatf("write took %0d clocks, the limit is %0d: %s", latency,
+                                              cfg.max_write_latency, item.convert2string()))
+      end
       if (item.resp[1]) error_responses++;
       `uvm_info(cfg.port_name, item.convert2string(), UVM_HIGH)
       ap.write(item);
@@ -315,6 +354,24 @@ package adr_axi_monitor_pkg;
       foreach (r_waiting[id]) open_count += r_waiting[id].size();
       return $sformatf("%0d reads, %0d writes, %0d atomics, %0d error responses, %0d open at the end",
                        reads, writes, atomics, error_responses, open_count);
+    endfunction
+
+    // Bytes, beats, busy share and latencies, as one line ("-" where nothing was seen).
+    function string perf_summary();
+      string rd = "-", wr = "-";
+      if (rd_count != 0)
+        rd = $sformatf("%0d bytes in %0d beats, %.1f%% busy, latency first %.1f/%0d last %.1f/%0d",
+                       r_bytes, r_beats, busy(r_beats), real'(rd_first_sum) / rd_count, rd_first_max,
+                       real'(rd_last_sum) / rd_count, rd_last_max);
+      if (wr_count != 0)
+        wr = $sformatf("%0d bytes in %0d beats, %.1f%% busy, latency %.1f/%0d",
+                       w_bytes, w_beats, busy(w_beats), real'(wr_sum) / wr_count, wr_max);
+      return $sformatf("%0d clocks; read: %s; write: %s (latency in clocks, average/maximum)",
+                       active_cycles, rd, wr);
+    endfunction
+
+    function real busy(longint beats);
+      return (active_cycles == 0) ? 0.0 : 100.0 * beats / active_cycles;
     endfunction
 
     function void report_phase(uvm_phase phase);

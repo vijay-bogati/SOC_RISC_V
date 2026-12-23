@@ -15,7 +15,9 @@
 // The model samples sclk with the system clock, so sclk must be slow enough to see each edge.
 
 module adr_tb_spi_mem #(
-  parameter logic [23:0] DeviceId = 24'h000000
+  parameter logic [23:0] DeviceId = 24'h000000,
+  parameter int unsigned MemBytes = 256,  // addresses wrap at this size
+  parameter string       ImageArg = ""    // plusarg naming a byte-per-line hex file loaded at time 0
 ) (
   input  logic       clk_i,
   input  logic       rst_ni,
@@ -28,8 +30,6 @@ module adr_tb_spi_mem #(
 
   typedef enum logic [2:0] { Command, Address, WriteData, ReadData, ReadId, Ignore } phase_e;
 
-  localparam int unsigned MemBytes = 256;
-
   phase_e      phase;
   logic [7:0]  mem [MemBytes];
   logic [7:0]  shift_in, shift_out;
@@ -39,6 +39,11 @@ module adr_tb_spi_mem #(
   logic [7:0]  command;
   logic        sclk_d;
   logic [3:0]  sdi_q;
+
+  initial begin
+    string image;
+    if (ImageArg != "" && $value$plusargs({ImageArg, "=%s"}, image)) $readmemh(image, mem);
+  end
 
   logic rise, fall;
   assign rise = sclk_i && !sclk_d;
@@ -87,7 +92,7 @@ module adr_tb_spi_mem #(
               if (addr_bytes == 2) phase <= (command == 8'h02) ? WriteData : ReadData;
             end
             WriteData: begin
-              mem[addr[7:0]] <= next_in;
+              mem[addr % MemBytes] <= next_in;
               addr <= addr + 24'd1;
             end
             default: ;
@@ -104,7 +109,7 @@ module adr_tb_spi_mem #(
             out = DeviceId[23 - 8*id_index[1:0] -: 8];
             id_index <= id_index + 1;
           end else begin
-            out = mem[addr[7:0]];
+            out = mem[addr % MemBytes];
             addr <= addr + 24'd1;
           end
         end else begin

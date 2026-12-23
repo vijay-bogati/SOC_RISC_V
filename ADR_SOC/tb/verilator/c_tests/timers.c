@@ -7,7 +7,9 @@
 ***************************************************************/
 
 // ADR SoC - PWM and watchdog test.
-// The testbench routes PWM outputs 0-7 to GPIO inputs 0-7, so software can measure them.
+// With the PWM loopback the board routes PWM outputs 0-7 to GPIO inputs 0-7, so software can
+// measure them. On the UVM bench without it, the PWM monitor measures them on request
+// (board_mode in adr_lib.h); without either (Verilator, LOOPBACK=none) those checks are skipped.
 // The last step lets the watchdog reset the SoC, and the second boot reports the result.
 // Register access only through the common API (adr_reg.h) on addresses from adr_soc_map.h.
 //
@@ -24,6 +26,7 @@
 #define PWM_PERIOD 1000
 #define DUTY_SAMPLES 1000
 #define REACHED_VALUE 0x57445254UL  // proves the first boot got as far as the reset step
+#define PWM_MODE board_mode(LB_PWM)
 
 void adr_irq_clear(uint32_t id) {
   if (id == SRC_WDT) reg_write32(WDT + WDT_STATUS, 1);
@@ -39,16 +42,24 @@ void adr_irq_clear(uint32_t id) {
 static void test_pwm(void) {
   reg_write32(GPIO + GPIO_EN, 0xFFFF);
   reg_write32(PWM + PWM_CLK_EN, 0xF);
-
   // Before starting: every output low for every sample.
   uint32_t high[8] = {0};
-  for (uint32_t s = 0; s < DUTY_SAMPLES; s++) {
-    uint32_t pins = reg_read32(GPIO + GPIO_IN);
-    for (int p = 0; p < 8; p++) high[p] += (pins >> p) & 1;
-  }
   int ok = 1;
-  for (int p = 0; p < 8; p++) ok &= high[p] == 0;
-  check("PWM outputs are low before starting", ok);
+  if (PWM_MODE == BOARD_LOOP) {
+    for (uint32_t s = 0; s < DUTY_SAMPLES; s++) {
+      uint32_t pins = reg_read32(GPIO + GPIO_IN);
+      for (int p = 0; p < 8; p++) high[p] += (pins >> p) & 1;
+    }
+    for (int p = 0; p < 8; p++) ok &= high[p] == 0;
+    check("PWM outputs are low before starting", ok);
+  } else if (PWM_MODE == BOARD_VIP) {
+    // The first request starts the window; the second must see every output low, and no rise.
+    (void)board_req(BRQ_PWM_LEVEL, 0);
+    delay_loops(DUTY_SAMPLES);
+    check("PWM outputs are low before starting", (board_req(BRQ_PWM_LEVEL, 0) & 0xFFFF) == 0);
+  } else {
+    check_skip("PWM outputs are low before starting", "pwm");
+  }
 
   // Each timer has its own pair of duty cycles.
   static const uint32_t th[NUM_PWM_TIMERS][2] = {{750, 250}, {500, 900}, {100, 600}, {300, 700}};
@@ -63,13 +74,17 @@ static void test_pwm(void) {
     reg_write32(PWM + PWM_TIM(t) + PWM_CMD, PWM_CMD_START);
   }
   for (int p = 0; p < 8; p++) high[p] = 0;
-  for (uint32_t s = 0; s < DUTY_SAMPLES; s++) {
-    uint32_t pins = reg_read32(GPIO + GPIO_IN);
-    for (int p = 0; p < 8; p++) high[p] += (pins >> p) & 1;
+  if (PWM_MODE == BOARD_LOOP) {
+    for (uint32_t s = 0; s < DUTY_SAMPLES; s++) {
+      uint32_t pins = reg_read32(GPIO + GPIO_IN);
+      for (int p = 0; p < 8; p++) high[p] += (pins >> p) & 1;
+    }
   }
   ok = 1;
-  for (int p = 0; p < 8; p++) {
-    uint32_t duty = high[p] * 100 / DUTY_SAMPLES;
+  for (int p = 0; p < 8 && PWM_MODE != BOARD_NONE; p++) {
+    // Looped back: share of high samples. VIP: the monitor's high time of one full period.
+    uint32_t duty = PWM_MODE == BOARD_LOOP ? high[p] * 100 / DUTY_SAMPLES
+                                           : board_req(BRQ_PWM_MEASURE, (uint32_t)p) / 10;
     if (duty + 6 < want[p] || duty > want[p] + 6) {
       ok = 0;
       uart_puts("  pin ");
@@ -79,7 +94,8 @@ static void test_pwm(void) {
       uart_puts("\n");
     }
   }
-  check("all 8 PWM outputs have their own duty cycle", ok);
+  if (PWM_MODE == BOARD_NONE) check_skip("all 8 PWM outputs have their own duty cycle", "pwm");
+  else check("all 8 PWM outputs have their own duty cycle", ok);
 
   for (int t = 0; t < NUM_PWM_TIMERS; t++) reg_write32(PWM + PWM_TIM(t) + PWM_CMD, PWM_CMD_STOP);
   uint32_t stopped = reg_read32(PWM + PWM_TIM(0) + PWM_COUNTER);

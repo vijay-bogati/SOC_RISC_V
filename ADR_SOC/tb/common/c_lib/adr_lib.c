@@ -20,6 +20,23 @@ volatile uint32_t irq_soft_count;
 volatile uint32_t irq_timer_count;
 volatile uint64_t irq_timer_mtime;
 static int failures;
+#ifdef ADR_QUIET
+// Quiet mode (UVM images): checks print nothing on UART0. Failure details go to the bench print
+// back door, which costs no UART time, and adr_test_end prints one short line.
+static int checks, first_failed;
+static void tb_put(const char *s) { while (*s) reg_write32(TB_PRINT_ADDR, (uint8_t)*s++); }
+static void tb_put_hex(uint64_t v) {
+  tb_put(" 0x");
+  for (int shift = 60; shift >= 0; shift -= 4)
+    reg_write32(TB_PRINT_ADDR, (uint8_t)"0123456789abcdef"[(v >> shift) & 0xF]);
+}
+static void tb_end_line(void) { reg_write32(TB_PRINT_ADDR, 0); }
+static void uart_putdec(uint32_t v) {
+  char buf[11]; int n = 0;
+  do { buf[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+  while (n) { char c[2] = {buf[--n], 0}; uart_puts(c); }
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // Console and reporting
@@ -60,6 +77,15 @@ void tb_print_hex(const char *msg, uint64_t value) {
 }
 
 void check(const char *name, int ok) {
+#ifdef ADR_QUIET
+  checks++;
+  if (!ok) {
+    failures++;
+    if (!first_failed) first_failed = checks;
+    tb_put("FAIL  "); tb_put(name); tb_end_line();
+  }
+  return;
+#endif
   uart_puts(ok ? "  PASS  " : "  FAIL  ");
   uart_puts(name);
   uart_putc('\n');
@@ -68,6 +94,12 @@ void check(const char *name, int ok) {
 
 void check_value(const char *name, uint64_t got, uint64_t expected) {
   check(name, got == expected);
+#ifdef ADR_QUIET
+  if (got != expected) {
+    tb_put("      read"); tb_put_hex(got); tb_put(" expected"); tb_put_hex(expected); tb_end_line();
+  }
+  return;
+#endif
   if (got != expected) {
     uart_puts("        read ");
     uart_puthex(got);
@@ -99,12 +131,30 @@ void adr_test_begin(const char *title) {
   reg_write32(CONSOLE + UART_DLM, 0x00);
   reg_write32(CONSOLE + UART_LCR, UART_LCR_8N1);
   reg_write32(CONSOLE + UART_FCR, 0x07);  // FIFOs on and cleared
+#ifdef ADR_QUIET
+  (void)title;
+  return;
+#endif
   uart_putc('\n');
   uart_puts(title);
   uart_putc('\n');
 }
 
+#ifdef ADR_QUIET
+int adr_test_failures(void) { return failures; }  // only the quiet (UVM) images use it
+#endif
+
 int adr_test_end(void) {
+#ifdef ADR_QUIET
+  if (failures) {
+    uart_puts("FAIL "); uart_putdec((uint32_t)failures); uart_puts("/"); uart_putdec((uint32_t)checks);
+    uart_puts(" #"); uart_putdec((uint32_t)first_failed);
+  } else {
+    uart_puts("PASS "); uart_putdec((uint32_t)checks);
+  }
+  uart_puts("\n");
+  return failures;
+#endif
   uart_puts(failures ? "Some checks FAILED\n" : "All checks passed\n");
   return failures;
 }
@@ -155,6 +205,11 @@ int reg_rw_check32(const char *name, uint64_t addr, const uint32_t *patterns, in
     reg_write32(addr, patterns[i]);
     uint32_t got = reg_read32(addr) & mask;
     if (got != (patterns[i] & mask)) {
+#ifdef ADR_QUIET
+      tb_put("      wrote"); tb_put_hex(patterns[i]); tb_put(" read"); tb_put_hex(got); tb_end_line();
+      ok = 0;
+      continue;
+#endif
       uart_puts("        wrote ");
       uart_puthex(patterns[i]);
       uart_puts(" read ");
@@ -293,9 +348,13 @@ __attribute__((weak)) void adr_irq(uint64_t cause) {
       reg_write64(CLINT_BASE + CLINT_MTIMECMP, MTIMECMP_NEVER);
       break;
     default:
+#ifdef ADR_QUIET
+      tb_put("FAIL  unexpected interrupt"); tb_put_hex(cause); tb_end_line();
+#else
       uart_puts("  FAIL  unexpected interrupt ");
       uart_puthex(cause);
       uart_putc('\n');
+#endif
       adr_exit(1);
   }
 }
@@ -319,6 +378,10 @@ uint64_t adr_trap(uint64_t cause, uint64_t epc) {
   if ((int64_t)cause == trap_expected) {
     trap_expected = TRAP_NONE;
   } else {
+#ifdef ADR_QUIET
+    tb_put("FAIL  unexpected exception, mcause"); tb_put_hex(cause); tb_put(" mepc"); tb_put_hex(epc);
+    tb_put(" mtval"); tb_put_hex(READ_CSR(mtval)); tb_end_line();
+#else
     uart_puts("  FAIL  unexpected exception, mcause ");
     uart_puthex(cause);
     uart_puts(" mepc ");
@@ -326,6 +389,7 @@ uint64_t adr_trap(uint64_t cause, uint64_t epc) {
     uart_puts(" mtval ");
     uart_puthex(READ_CSR(mtval));
     uart_putc('\n');
+#endif
     failures++;
   }
   // Skip the faulting instruction, 2 or 4 bytes long.
@@ -342,11 +406,17 @@ uint64_t adr_trap(uint64_t cause, uint64_t epc) {
 //   reg_write32(TB_SYNC_CMD_ADDR, TB_SYNC_WORD(TB_SYNC_CHECKPOINT, number));
 // }
 
-// The acknowledge is cleared first, so an old one can't be taken for this request.
-void adr_tb_request(uint32_t code) {
+// The argument goes into SCRATCH1 first, which also clears an old acknowledge, so it can't be
+// taken for this request. The bench writes its reply into SCRATCH0, then the acknowledge.
+uint32_t adr_tb_request_arg(uint32_t code, uint32_t arg) {
   uint32_t word = TB_SYNC_WORD(TB_SYNC_REQUEST, code);
-  reg_write32(TB_SYNC_ACK_ADDR, 0);
+  reg_write32(TB_SYNC_ACK_ADDR, arg);
   reg_write32(TB_SYNC_CMD_ADDR, word);
   while (reg_read32(TB_SYNC_ACK_ADDR) != word) {}
+  return reg_read32(TB_SYNC_CMD_ADDR);
+}
+
+void adr_tb_request(uint32_t code) {
+  (void)adr_tb_request_arg(code, 0);
 }
 #endif

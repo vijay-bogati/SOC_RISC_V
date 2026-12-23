@@ -33,6 +33,6 @@ ADR SoC peripheral test
   PASS  equal priority claims the lower source number
 All checks passed
 
-[TB] RESULT: PASS (492631 cycles)
+[TB] RESULT: PASS (451489 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish
+- tb/verilator/tb_top.sv:386: Verilog $finish

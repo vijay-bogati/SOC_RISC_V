@@ -40,31 +40,45 @@ module obi_uart_interrupts import obi_uart_pkg::*; #()
 
   reg_intrpt_t intrpt_reg_d, intrpt_reg_q;
 
+  // ADR fix B25: in the 16550 the THRE interrupt is an event. It is set when THR becomes empty
+  // (or when ETBEI is enabled while it is empty) and cleared by a THR write or by an IIR read
+  // that reports THRE. Before, it was a level that an IIR read could not clear.
+  logic thre_cond, thre_cond_q, thre_rise, thre_iir_clear;
+  assign thre_cond      = reg_read_i.ier.thr_empty & reg_write_i.tx.thr_empty;
+  assign thre_rise      = thre_cond & ~thre_cond_q;
+  assign thre_iir_clear = reg_read_i.obi_read_isr & intrpt_reg_q.thr_empty & ~intrpt_reg_q.rls &
+                          ~intrpt_reg_q.rxdr & ~intrpt_reg_q.timeout;
+  `FF(thre_cond_q, thre_cond, 1'b0, clk_i, rst_ni)
+
 
   ////////////////////////////////////////////////////////////////////////////////////////////////
   // Generare Interrupt Signals //
   ////////////////////////////////////////////////////////////////////////////////////////////////
   always_comb begin
     //--Receive-Line-Status-Interrupt-------------------------------------------------------------
-    intrpt_reg_d.rls = reg_read_i.ier.rlstat & (reg_write_i.rx.overrun | reg_write_i.rx.par_err |
-                        reg_write_i.rx.frame_err | reg_write_i.rx.break_irq);
+    // ADR fix B19: from the LSR error bits, so the interrupt holds until LSR is read; it was
+    // taken from the receiver's one-cycle register writes and lasted one clock.
+    intrpt_reg_d.rls = reg_read_i.ier.rlstat & (reg_read_i.lsr.overrun | reg_read_i.lsr.par_err |
+                        reg_read_i.lsr.frame_err | reg_read_i.lsr.break_irq);
 
     //--Receive-Data-Ready-Interrupt--------------------------------------------------------------
     if (reg_read_i.fcr.fifo_en) begin
       intrpt_reg_d.rxdr = reg_read_i.ier.dtr & rx_fifo_trigger; // data ready in FIFO mode
     end else begin
-      intrpt_reg_d.rxdr = reg_read_i.ier.dtr & reg_write_i.rx.data_ready; // in THR mode
+      // ADR fix B19: from LSR data ready (it was the one-cycle write, so it lasted one clock)
+      intrpt_reg_d.rxdr = reg_read_i.ier.dtr & reg_read_i.lsr.data_ready; // in THR mode
     end
 
     //--Character-Timeout-Interrupt---------------------------------------------------------------
     intrpt_reg_d.timeout = reg_read_i.fcr.fifo_en & reg_read_i.ier.dtr & rx_timeout;
 
     //--THR-Empty-Interrupt-----------------------------------------------------------------------
-    intrpt_reg_d.thr_empty = reg_read_i.ier.thr_empty & reg_write_i.tx.thr_empty;
+    intrpt_reg_d.thr_empty = thre_cond & ((intrpt_reg_q.thr_empty & ~thre_iir_clear) | thre_rise);
 
     //--Modem-Status-Interrupt--------------------------------------------------------------------
-    intrpt_reg_d.mstat = reg_read_i.ier.mstat & (reg_write_i.modem.d_cts |
-      reg_write_i.modem.d_dsr | reg_write_i.modem.te_ri | reg_write_i.modem.d_cd);
+    // ADR fix B19 (same cause): from the MSR delta bits, which stay set until MSR is read
+    intrpt_reg_d.mstat = reg_read_i.ier.mstat & (reg_read_i.msr.d_cts |
+      reg_read_i.msr.d_dsr | reg_read_i.msr.te_ri | reg_read_i.msr.d_cd);
 
     //////////////////////////////////////////////////////////////////////////////////////////////
     // Interrupt Reset Condition //

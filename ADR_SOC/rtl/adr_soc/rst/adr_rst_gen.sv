@@ -17,14 +17,21 @@
 // The power-on reset is passed on unchanged for the debug module and JTAG logic, which must
 // stay out of the system reset so a debugger stays attached across it.
 //
-// Warm resets drain the DDR4 port first. The DDR4 core is not reset by the system reset, so a
-// transaction open in it must finish before the initiators and the crossbar are reset. On a
-// watchdog, software or debug-module request, the state machine below (on the power-on reset)
-// raises ddr_drain_o, which stops new DDR4 transactions, and asserts the system reset when
-// ddr_idle_i shows nothing outstanding, or after DrainTimeout clocks. A timeout gives a one-clock
-// ddr_drain_timeout_o pulse, recorded in system control's RESET_CAUSE. The request is held
-// here from its first clock, so a one-clock software request still resets the system; the
-// reset stays asserted while the request stays high. The power-on reset is not delayed.
+// Warm resets drain two ports first, each up to DrainTimeout clocks:
+// 1. The debugger's system bus access. The debug module stays on the power-on reset while its bus
+//    adapter is part of the system, so an access cut by the reset would leave the debug module
+//    waiting for its response (sbbusy stuck until power-on, bug B21). sba_drain_o stops new
+//    accesses from the moment of the request; the state machine waits for sba_idle_i. An access
+//    still open when the reset comes anyway is ended by adr_debug with a bus error (sberror 7).
+// 2. The DDR4 port. The DDR4 core is not reset by the system reset, so a transaction open in it
+//    must finish before the initiators and the crossbar are reset. ddr_drain_o stops new DDR4
+//    transactions; the reset is asserted when ddr_idle_i shows nothing outstanding.
+// A port that is already idle costs no clock: an idle debugger port goes straight to step 2, so
+// the sequence takes as long as before this fix. A timeout gives a one-clock pulse
+// (sba_drain_timeout_o or ddr_drain_timeout_o), recorded in system control's RESET_CAUSE.
+// The state machine runs on the power-on reset. The request is held here from its first clock,
+// so a one-clock software request still resets the system; the reset stays asserted while the
+// request stays high. The power-on reset is not delayed.
 
 module adr_rst_gen #(
   parameter int unsigned DrainTimeout = 1024  // clocks to wait for the DDR4 port before a warm reset
@@ -36,6 +43,9 @@ module adr_rst_gen #(
   output logic ddr_drain_o,        // stop new DDR4 transactions
   input  logic ddr_idle_i,         // no DDR4 transaction outstanding
   output logic ddr_drain_timeout_o,// one clock: a warm reset went ahead without the DDR4 port idle
+  output logic sba_drain_o,        // stop new debugger system bus accesses (bug B21 fix)
+  input  logic sba_idle_i,         // no debugger system bus access outstanding
+  output logic sba_drain_timeout_o,// one clock: a warm reset went ahead with an access outstanding
   input  logic usb_clk_i,
   input  logic eth_tx_clk_i,
   input  logic eth_rx_clk_i,
@@ -45,8 +55,8 @@ module adr_rst_gen #(
   output logic eth_rx_rst_no
 );
 
-  // ---- Warm reset sequence: run, drain the DDR4 port, reset ----
-  typedef enum logic [1:0] { Run, Drain, Reset } state_e;
+  // ---- Warm reset sequence: run, drain the debugger's bus access, drain the DDR4 port, reset ----
+  typedef enum logic [1:0] { Run, DrainSba, Drain, Reset } state_e;
 
   state_e                            state_q;
   localparam int unsigned           WaitBits = $clog2(DrainTimeout);
@@ -61,13 +71,23 @@ module adr_rst_gen #(
       state_q             <= Run;
       wait_q              <= '0;
       ddr_drain_timeout_o <= 1'b0;
+      sba_drain_timeout_o <= 1'b0;
     end else begin
       ddr_drain_timeout_o <= 1'b0;
+      sba_drain_timeout_o <= 1'b0;
       unique case (state_q)
         Run:   if (warm_req) begin
-                 state_q <= Drain;
+                 state_q <= sba_idle_i ? Drain : DrainSba;
                  wait_q  <= '0;
                end
+        DrainSba: if (sba_idle_i) begin
+                 state_q <= Drain;
+                 wait_q  <= '0;
+               end else if (wait_q == LastWait) begin
+                 state_q             <= Drain;
+                 wait_q              <= '0;
+                 sba_drain_timeout_o <= 1'b1;
+               end else wait_q <= wait_q + 1'b1;
         Drain: if (ddr_idle_i) state_q <= Reset;
                else if (wait_q == LastWait) begin
                  state_q             <= Reset;
@@ -80,6 +100,9 @@ module adr_rst_gen #(
   end
 
   assign ddr_drain_o = (state_q == Drain);
+  // From the first clock of the request (warm_req comes from flip-flops), so no new access can
+  // start in the clock the state machine decides whether to wait.
+  assign sba_drain_o = (state_q != Run) || warm_req;
 
   rstgen i_sys_rst (
     .clk_i       ( clk_i                       ),

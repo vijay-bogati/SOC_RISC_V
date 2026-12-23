@@ -8,7 +8,7 @@ ADR SoC UART and I2C register test
   PASS  UART1 LCR writes and reads back
   PASS  UART1 IER writes and reads back
   PASS  UART1 MCR writes and reads back
-  PASS  UART1 LCR reads 0 with the divisor latch open (not decoded)
+  PASS  UART1 LCR reads back with the divisor latch open
         traps on that read: 0x0000000000000000
   PASS  UART1 divisor low byte writes and reads back
   PASS  UART1 divisor high byte writes and reads back
@@ -40,6 +40,6 @@ ADR SoC UART and I2C register test
   PASS  I2C IRQ_STATUS clear at the end
 All checks passed
 
-[TB] RESULT: PASS (667092 cycles)
+[TB] RESULT: PASS (603710 cycles)
 [TOP] VERDICT: PASS
-- /media/sf_Shared_ubuntu/ADR_SOC/tb/verilator/tb_top.sv:366: Verilog $finish
+- tb/verilator/tb_top.sv:386: Verilog $finish

@@ -25,6 +25,11 @@
 // ---------------------------------------------------------------------------
 void adr_test_begin(const char *title);  // sets up the UART0 console and prints the title
 int adr_test_end(void);                   // prints the summary, returns the failed checks
+#ifdef ADR_QUIET
+int adr_test_failures(void);              // failed checks so far, prints nothing
+#else
+#define adr_test_failures() adr_test_end()  // loud images keep the per-boot summary
+#endif
 void check(const char *name, int ok);     // one PASS/FAIL line
 void check_value(const char *name, uint64_t got, uint64_t expected);  // prints both on FAIL
 void check_parts(const char *a, const char *b, const char *c, int ok);  // name "a: b c"
@@ -153,9 +158,97 @@ void irq_drop_pending(uint32_t context);
 #define TB_SYNC_WORD(event, arg) (TB_SYNC_TAG | ((event) << 16) | ((uint32_t)(arg) & 0xFFFFU))
 #ifdef ADR_TB_SYNC
 void adr_tb_request(uint32_t code);       // ask the bench to act, and wait until it has
+// The same with a 32-bit argument (written to SCRATCH1 before the request word); returns the
+// bench's reply, which it writes into SCRATCH0 before the acknowledge.
+uint32_t adr_tb_request_arg(uint32_t code, uint32_t arg);
 // Checkpoints: no test sends one yet (the UVM bench decodes and counts them, adr_soc_c_sync).
 // Enable this, and its body in adr_lib.c, when a test needs to mark a point for the bench.
 // void adr_tb_checkpoint(uint32_t number);  // tell the bench a point was reached
 #endif
+
+// ---------------------------------------------------------------------------
+// Board: loopbacks or the device on the other side (review H6)
+// A program is built for one loopback set, ADR_LOOPBACKS (the Makefile's LOOPBACK list; a
+// test named <test>_lb is <test> with its own loopbacks). Unset means all four, as the Verilator
+// bench always had. For each interface a test uses, board_mode() says how the other side is played:
+//   BOARD_LOOP  the board loops the chip's transmit back to its receive (both benches)
+//   BOARD_VIP   no loopback; the UVM VIP is the device, asked through the requests below
+//   BOARD_NONE  no loopback and no VIP (Verilator bench): the dependent checks are skipped,
+//               each with a "SKIP" line; the run summary counts them
+// ---------------------------------------------------------------------------
+#define LB_UART1 1U   // UART1 transmit to UART1 receive
+#define LB_GPIO  2U   // GPIO pads 0-7 to GPIO inputs 8-15
+#define LB_PWM   4U   // PWM outputs to GPIO inputs 0-7
+#define LB_ETH   8U   // SerDes transmit to SerDes receive
+#ifndef ADR_LOOPBACKS
+#define ADR_LOOPBACKS (LB_UART1 | LB_GPIO | LB_PWM | LB_ETH)
+#endif
+enum { BOARD_LOOP = 0, BOARD_VIP = 1, BOARD_NONE = 2 };
+static inline int board_mode(uint32_t lb) {
+  if (ADR_LOOPBACKS & lb) return BOARD_LOOP;
+#ifdef ADR_TB_SYNC
+  return BOARD_VIP;
+#else
+  return BOARD_NONE;
+#endif
+}
+// One skipped check: "  SKIP  <name> (no <loopback> loopback)". It is neither a pass nor a fail.
+static inline void check_skip(const char *name, const char *loopback) {
+  uart_puts("  SKIP  ");
+  uart_puts(name);
+  uart_puts(" (no ");
+  uart_puts(loopback);
+  uart_puts(" loopback)\n");
+}
+
+// Board requests to the UVM VIP (BOARD_VIP only), sent with board_req. Codes 1-15 are left for
+// test-specific requests (sba uses 1).
+#define BRQ_UART1_SEND  0x10U  // arg: byte. The UART1 agent sends it to the chip; reply when sent
+#define BRQ_UART1_SEEN  0x11U  // reply: bytes the UART1 monitor has seen the chip send so far
+#define BRQ_UART1_SEND_ERR 0x12U  // arg: byte | error << 8 | parity << 10. Like UART1_SEND, with a
+                                  // parity bit (parity 1 odd, 2 even) and an error: UART_ERR_*
+#define BRQ_UART1_BIT_TIME 0x13U  // arg: clocks per bit (16 x divisor). The UART1 agent and its
+                                  // scoreboard use it from now on; reply: arg
+#define BRQ_GPIO_DRIVE  0x20U  // arg: levels of GPIO inputs 15-0 where nothing loops back
+#define BRQ_GPIO_SAMPLE 0x21U  // reply: bits 15:0 pads driven high (out & dir); bits 23:16 pads
+                               // 0-7 that changed since the last sample
+#define BRQ_PWM_LEVEL   0x30U  // reply: bits 7:0 PWM outputs now; bits 15:8 outputs that rose
+                               // since the last PWM_LEVEL
+#define BRQ_PWM_MEASURE 0x31U  // arg: channel. Waits for the next full period on it; reply: high
+                               // time in parts per 1000 of the period, 0xFFFF if none came
+#define BRQ_ETH_SEND    0x40U  // arg: seed | length << 8. The Ethernet driver sends a frame of
+                               // bytes seed + 7 * i (the driver pads and adds the FCS)
+#define BRQ_ETH_LAST_TX 0x41U  // arg: seed | length << 8 | frame number << 20 (counted from 1).
+                               // Waits for that frame from the chip; reply: bit 0 it came, bit 1
+                               // FCS good, bit 2 bytes are the pattern then zero padding,
+                               // bits 31:16 its length without the FCS
+#define BRQ_ETH_SEND_ERR 0x42U  // arg: seed | length << 8 | error << 20. Like ETH_SEND, with an
+                                // error: ETH_ERR_*; for ETH_ERR_SYNC_BURST, length is the number of
+                                // blocks with a bad sync header (no frame)
+// A board request; without the handshake (Verilator) it does nothing and returns 0, so a test's
+// BOARD_VIP branch compiles on both benches (board_mode never picks it there).
+static inline uint32_t board_req(uint32_t code, uint32_t arg) {
+#ifdef ADR_TB_SYNC
+  // Bits 15:12 of the code carry the program's loopback set; the bench checks it against its
+  // own +loopback_<name> arguments, so a program built for other loopbacks stops at once.
+  return adr_tb_request_arg(code | (ADR_LOOPBACKS << 12), arg);
+#else
+  (void)code;
+  (void)arg;
+  return 0;
+#endif
+}
+#define ETH_TX_SEEN   1U
+#define ETH_TX_FCS_OK 2U
+#define ETH_TX_DATA_OK 4U
+#define UART_ERR_NONE    0U  // error kinds of BRQ_UART1_SEND_ERR
+#define UART_ERR_PARITY  1U  // wrong parity bit
+#define UART_ERR_FRAMING 2U  // low stop bit
+#define UART_ERR_BREAK   3U  // the line low for two frame times, then idle
+#define ETH_ERR_FCS        1U  // error kinds of BRQ_ETH_SEND_ERR: one FCS bit flipped
+#define ETH_ERR_SYNC       2U  // a bad sync header on the frame's first data block
+#define ETH_ERR_SYNC_BURST 3U  // blocks with bad sync headers, no frame
+#define ETH_ERR_RUNT       4U  // a frame shorter than 64 bytes: not padded, good FCS
+#define ETH_ERR_SYNC_MID   5U  // a bad sync header on the frame's third data block
 
 #endif
