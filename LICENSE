@@ -1,0 +1,42 @@
+ADR SoC - Copyright (c) 2026 Vijay Bogati. All rights reserved.
+
+This repository is public so that it can be read and evaluated, for example by
+interviewers and employers. It is not open source.
+
+1. What this licence covers
+   "The Work" is everything in this repository written by Vijay Bogati: the
+   design integration and own RTL blocks, testbenches, tests, scripts,
+   constraints, documents, diagrams and reports. It does not cover
+   third-party material (section 4).
+
+2. What you may do
+   You may view the Work, download or clone it, and build and run it
+   unchanged on your own computer, only to read it and to evaluate it or the
+   author's skills.
+
+3. What you may not do without prior written permission from the author
+   - use the Work, or any part of it, in another project, product, chip,
+     course, thesis, publication or commercial activity;
+   - copy, modify, publish, redistribute, sublicense or sell it, except for
+     the copies needed for section 2;
+   - present it, or work derived from it, as your own or under another name;
+   - remove or change the author's name, copyright notices or watermarks.
+   Viewing and forking inside GitHub, as the GitHub Terms of Service allow
+   for public repositories, is not affected. A fork gives no further rights.
+
+4. Third-party material
+   Third-party files, including those changed for this project, stay under
+   their own licences and copyright, and nothing here limits the rights those
+   licences give you. They are mainly in ADR_SOC/rtl/third_party_ip/, in
+   ADR_SOC/sim/compat_fixes/ and in the upstream parts of
+   ADR_SOC/docs/pdf/ip/third_party_ip/. Their licence files are kept with the
+   code, and ADR_SOC/docs/THIRD_PARTY.md lists sources and licences. Where a
+   file has its own licence notice, that notice applies.
+
+5. No warranty
+   The Work is provided "as is", without warranty of any kind. The author is
+   not liable for any claim or damage arising from it or its use.
+
+6. Permission
+   To ask for permission, contact the author, Vijay Bogati, through the
+   GitHub account that hosts this repository.

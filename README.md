@@ -189,6 +189,10 @@ Every known gap is tracked, item by item, in [`LIMITATIONS.md`](ADR_SOC/docs/LIM
 
 CVA6 and CVFPU (OpenHW), pulp-platform AXI, APB, common cells, peripherals, PLIC and RISC-V debug, OpenTitan `usbdev` (lowRISC), LiteDRAM/LiteX, alexforencich `verilog-axi`, `verilog-ethernet` and `verilog-i2c`, and secworks AES S-boxes. Each is used under its own licence, which is kept with the code. The versions, licences and every documented change are in [`THIRD_PARTY.md`](ADR_SOC/docs/THIRD_PARTY.md).
 
+## 9. Copyright and use
+
+© 2026 Vijay Bogati. All rights reserved. You are welcome to read this repository, clone it and run it to evaluate the work. Any other use, including reuse in another project or under another name, needs written permission: see [`LICENSE`](LICENSE). Third-party parts keep their own licences (section 8).
+
 ---
 
 Author: Vijay Bogati
