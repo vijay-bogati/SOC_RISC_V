@@ -28,13 +28,16 @@ from openpyxl import load_workbook
 from weasyprint import HTML
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from docs_to_pdf import CSS, render  # noqa: E402
+from docs_to_pdf import AUTHOR_META, CSS, render  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "docs" / "ip"
 OUT = ROOT / "docs" / "pdf" / "ip"
 
 EXTRA_CSS = """
+/* Upstream documents and licenses belong to their authors: no author mark on their pages. */
+@page upstream { background: none; @bottom-center { content: none; } }
+section.part, section.upstream { page: upstream; }
 section.part { break-before: page; }
 section.part > h1.part { font-size: 18pt; border-bottom: 2px solid #1e3a5f; padding-bottom: 4pt; }
 section.upstream { break-before: page; }
@@ -167,11 +170,11 @@ def adr_name(target):
     return target.with_name(("ADR_" if name[0].isupper() else "adr_") + name)
 
 
-def write(target, title, body):
+def write(target, title, body, own=True):
     target = adr_name(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     css = CSS % {"orient": "portrait", "title": html.escape(title)} + EXTRA_CSS
-    page = (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>{html.escape(title)}</title>"
+    page = (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>{AUTHOR_META if own else ''}<title>{html.escape(title)}</title>"
             f"<style>{css}</style></head><body>{body}</body></html>")
     HTML(string=page, base_url=str(SRC) + "/").write_pdf(target)
     print("wrote", target.relative_to(ROOT))
@@ -208,7 +211,7 @@ def third_party_docs():
                 parts.append('<section class="part"><h1 class="part">Upstream licenses</h1></section>')
                 for p in licenses:
                     parts.append(f'<section class="upstream"><p class="source">Upstream file: <code>{html.escape(str(p.relative_to(up)))}</code></p>{text_html(p)}</section>')
-        write(OUT / "third_party_ip" / f"{folder.name}.pdf", f"ADR SoC IP: {folder.name}", "".join(parts))
+        write(OUT / "third_party_ip" / f"{folder.name}.pdf", f"ADR SoC IP: {folder.name}", "".join(parts), own=len(parts) == 1)
 
 
 def main():

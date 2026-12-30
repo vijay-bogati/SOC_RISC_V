@@ -266,3 +266,7 @@ From `docs/LIMITATIONS.md`, where each item has its impact and the suggested fix
 - [`../third_party_ip/rv_plic/ADR.md`](../third_party_ip/rv_plic/ADR.md)
 - [`../third_party_ip/clint/ADR.md`](../third_party_ip/clint/ADR.md)
 - `docs/MICROARCHITECTURE.md`: section numbers quoted above refer to it.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

@@ -272,3 +272,7 @@ None.
 
 - `docs/MICROARCHITECTURE.md`: sections 5.2 (clock gating), 6 (resets).
 - [`adr_wdt.md`](adr_wdt.md), [`../adr_soc/adr_rst_gen.md`](../adr_soc/adr_rst_gen.md), [`../adr_soc/adr_periph_subsys.md`](../adr_soc/adr_periph_subsys.md), [`../protocols/APB.md`](../protocols/APB.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

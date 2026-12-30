@@ -1215,3 +1215,7 @@ From the Yosys netlist of 2026-11-13 (generic gates, zero delay; no technology l
 | Long paths to watch | AES round (S-box, ShiftRows, MixColumns, key XOR in one clock); 64-bit compare and increment in the always-on timer; the crossbar's decode and arbitration |
 | DFT | No scan insertion yet; `test_mode` inputs of `rstgen`, `dmi_jtag` and the clock gates are tied to 0 and would need a test pin |
 | Pads | No pad ring: all pins are core-level (separate output, enable, input) |
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

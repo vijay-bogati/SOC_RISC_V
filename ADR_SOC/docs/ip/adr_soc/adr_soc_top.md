@@ -303,3 +303,7 @@ None recorded for this block in `docs/LIMITATIONS.md`.
 - [`../protocols/APB.md`](../protocols/APB.md)
 - [`../README.md`](../README.md): every IP document
 - `docs/MICROARCHITECTURE.md`: section numbers quoted above refer to it.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

@@ -117,3 +117,7 @@
 - RISC-V External Debug Support, version 0.13.2.
 - `docs/MICROARCHITECTURE.md` section 9.
 - [`../third_party_ip/riscv-dbg/ADR.md`](../third_party_ip/riscv-dbg/ADR.md), [`adr_rst_gen.md`](adr_rst_gen.md), [`adr_interconnect.md`](adr_interconnect.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

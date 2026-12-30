@@ -229,3 +229,7 @@ From `docs/LIMITATIONS.md`, where each item has its impact and the suggested fix
 - [`../protocols/APB.md`](../protocols/APB.md)
 - [`../adr_ip/adr_bus_monitor.md`](../adr_ip/adr_bus_monitor.md)
 - `docs/MICROARCHITECTURE.md`: section numbers quoted above refer to it.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

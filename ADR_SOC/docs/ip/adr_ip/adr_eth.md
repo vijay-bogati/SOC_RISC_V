@@ -262,3 +262,7 @@ Bad frames, errors and link changes have no interrupt of their own.
 - IEEE 802.3 clauses 49 (10GBASE-R PCS) and 107 (25GBASE-R).
 - `docs/MICROARCHITECTURE.md` section 13.10.
 - [`../third_party_ip/verilog-ethernet/ADR.md`](../third_party_ip/verilog-ethernet/ADR.md), [`../third_party_ip/verilog-axi/ADR.md`](../third_party_ip/verilog-axi/ADR.md), [`../protocols/AXI4.md`](../protocols/AXI4.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

@@ -208,3 +208,7 @@ Clear `STATUS`, do the access, read `STATUS`. A load from a bad address returns 
 
 - `docs/MICROARCHITECTURE.md`: section 4.3 (error responses), 13.4.
 - [`../adr_soc/adr_interconnect.md`](../adr_soc/adr_interconnect.md), [`../protocols/AXI4.md`](../protocols/AXI4.md), [`../protocols/APB.md`](../protocols/APB.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

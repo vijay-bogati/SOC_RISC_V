@@ -217,3 +217,7 @@ Each copy was compared with its upstream file using the Yosys `equiv_*` flow, wi
 Limits of these results: Yosys proves the synthesized logic, assuming the slang front end reads both versions correctly, and registers are matched by name. Simulation-only `initial` blocks and assertions were ignored. Each proof holds for the parameters listed, not for every parameter value.
 
 Check every license again before any release or tapeout.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

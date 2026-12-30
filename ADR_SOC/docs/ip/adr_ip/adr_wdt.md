@@ -276,3 +276,7 @@ Read system control `RESET_CAUSE` (`0x1000_D008`): bit 2 set means the last rese
 - [`../adr_soc/adr_rst_gen.md`](../adr_soc/adr_rst_gen.md): reset generation.
 - [`../adr_soc/adr_periph_subsys.md`](../adr_soc/adr_periph_subsys.md): where the block sits.
 - [`../protocols/APB.md`](../protocols/APB.md): the bus.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

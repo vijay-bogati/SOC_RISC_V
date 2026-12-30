@@ -180,3 +180,7 @@ None.
 - JEDEC JESD79-4 (DDR4).
 - `docs/MICROARCHITECTURE.md` section 13.11.
 - [`../third_party_ip/litedram/ADR.md`](../third_party_ip/litedram/ADR.md), [`../third_party_ip/axi_riscv_atomics/ADR.md`](../third_party_ip/axi_riscv_atomics/ADR.md), [`../adr_soc/adr_mem_subsys.md`](../adr_soc/adr_mem_subsys.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

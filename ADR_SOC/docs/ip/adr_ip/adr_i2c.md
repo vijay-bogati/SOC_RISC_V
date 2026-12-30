@@ -290,3 +290,7 @@ Enable PLIC source 23 and the wanted `IRQ_ENABLE` bits. In the handler: read `IR
 - NXP UM10204, I2C-bus specification.
 - `docs/MICROARCHITECTURE.md` section 12.5.
 - [`../third_party_ip/verilog-i2c/ADR.md`](../third_party_ip/verilog-i2c/ADR.md), [`../adr_soc/adr_lsio_subsys.md`](../adr_soc/adr_lsio_subsys.md), [`../protocols/APB.md`](../protocols/APB.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

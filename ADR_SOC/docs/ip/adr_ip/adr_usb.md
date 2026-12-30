@@ -244,3 +244,7 @@ A full device needs enumeration and descriptors on top (LIMITATIONS item 91).
 - OpenTitan `usbdev`: `docs/ip/third_party_ip/opentitan_usbdev/upstream/hw/ip/usbdev/` (`README.md`, `doc/registers.md`, `doc/programmers_guide.md`, `doc/theory_of_operation.md`).
 - `docs/MICROARCHITECTURE.md` section 12.7.
 - [`../third_party_ip/opentitan_usbdev/ADR.md`](../third_party_ip/opentitan_usbdev/ADR.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

@@ -222,3 +222,7 @@ The CPU data cache is write-through, so the source is always in memory. But the 
 
 - `docs/MICROARCHITECTURE.md` sections 13.1, 15.
 - [`../third_party_ip/verilog-axi/ADR.md`](../third_party_ip/verilog-axi/ADR.md), [`adr_bus_monitor.md`](adr_bus_monitor.md), [`../adr_soc/adr_interconnect.md`](../adr_soc/adr_interconnect.md), [`../protocols/AXI4.md`](../protocols/AXI4.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

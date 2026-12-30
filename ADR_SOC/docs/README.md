@@ -13,3 +13,7 @@ Every document is also available as a PDF in [`pdf/`](pdf/).
 | [`ip/`](ip/) | One datasheet per block (`adr_soc/` subsystems, `adr_ip/` our blocks, `third_party_ip/` integration notes, `protocols/` AXI4 and APB), as Markdown and as PDF in `pdf/ip/` |
 | [`images/`](images/) | Block, memory-map, clock, reset, interrupt, debug and boot diagrams (SVG) |
 | `soc_animation.html` | An animated walk through the SoC (open in a browser) |
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

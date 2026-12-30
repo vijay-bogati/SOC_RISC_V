@@ -194,3 +194,7 @@ do { hi = AON_CNT_HI; lo = AON_CNT_LO; } while (hi != AON_CNT_HI);
 
 - `docs/MICROARCHITECTURE.md` sections 6.4, 13.9.
 - [`../adr_soc/adr_periph_subsys.md`](../adr_soc/adr_periph_subsys.md), [`../protocols/APB.md`](../protocols/APB.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

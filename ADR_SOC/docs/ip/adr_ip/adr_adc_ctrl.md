@@ -200,3 +200,7 @@ Enable PLIC source 24, then start with `ADC_CTRL = 1 | (channel << 1) | 4`. The 
 
 - `docs/MICROARCHITECTURE.md` section 13.7.
 - [`../adr_soc/adr_periph_subsys.md`](../adr_soc/adr_periph_subsys.md), [`../protocols/APB.md`](../protocols/APB.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

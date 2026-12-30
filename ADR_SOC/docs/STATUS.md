@@ -1,6 +1,6 @@
 # ADR SoC verification status
 
-Release of 2026-12-23. Every result below is from **Verilator 5.020**, on the RTL, with the Ethernet
+Release of 2026-12-30 (documents and reports; the RTL and tests are those of 2026-12-23). Every test result on this page is from **Verilator 5.020**, on the RTL, with the Ethernet
 block at 25G (runs of 2026-12-22). The raw summaries are in `results/summary_verilator.txt` (the
 regression) and `results/summary_verilator_extra.txt` (the tests run on request), with each test's
 `sim.log` in `results/verilator/<test>/`.
@@ -66,16 +66,20 @@ The expected values come from Spike, the RISC-V reference simulator; the tests t
 
 | Item | State |
 |---|---|
-| Code, functional and assertion coverage | Not closed; no figures are published yet |
-| Timing on sky130 | 50 MHz is not met. After gate sizing, with estimated wires and ideal clocks, the minimum clock period is 32.6 ns at the typical corner, 62.8 ns slow, 20.1 ns fast |
-| Timed gate-level simulation (SDF) | In progress; needs the clock tree |
+| Code, functional and assertion coverage | Not closed; figures in `docs/reports/ADR_COVERAGE_REPORT.pdf` |
+| Timing on sky130 | 50 MHz is not met. With clock trees, hold repair and estimated wires, the minimum clock period is 32.8 ns at the typical corner, 63.2 ns slow, 20.2 ns fast; hold is met at all three. See `docs/reports/ADR_TIMING_REPORT.pdf` |
+| Timed gate-level simulation (SDF) | In progress on the netlist with clock trees. See `docs/reports/ADR_GATE_LEVEL_REPORT.pdf` |
 | UVM environment (`tb/uvm/`, `TB=uvm`) | 36 tests, with agents, bus monitors, scoreboards, cover groups and assertions; needs a simulator with UVM 1.2 |
 | Questa, VCS and Xcelium flows (`SIM=questa`, `SIM=vcs`, `SIM=xcelium`) | Set up in the Makefile; every test should give the cycle counts above |
 
 ## Next steps
 
 1. Close code, functional and assertion coverage.
-2. Clock tree, hold repair and timing closure on sky130.
+2. Timing closure at 50 MHz on sky130.
 3. Timed gate-level simulation at all corners.
 
 The detailed plan is `docs/pdf/ADR_VERIFICATION_PLAN.pdf`; every known gap is in `LIMITATIONS.md`.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

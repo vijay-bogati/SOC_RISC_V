@@ -89,3 +89,7 @@ Every peripheral test uses this path. `serial` also checks that free slots retur
 - [`AXI4.md`](AXI4.md): the fabric in front of the bridge.
 - [`../adr_soc/adr_interconnect.md`](../adr_soc/adr_interconnect.md): `adr_interconnect` and `adr_apb_bridge`.
 - `docs/MICROARCHITECTURE.md` sections 3 (peripheral slots), 4.2 and 5.2.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

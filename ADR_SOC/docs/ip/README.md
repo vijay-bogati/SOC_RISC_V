@@ -85,3 +85,7 @@ Versions and licenses are recorded in `docs/THIRD_PARTY.md`, which stays the ref
 | LiteDRAM, LiteX | [ADR.md](third_party_ip/litedram/ADR.md) | [upstream](third_party_ip/litedram/upstream/) | DDR4 controller, generated |
 
 The upstream documents were fetched on 2026-11-08 from each repository at the commit in `docs/THIRD_PARTY.md`, documentation files only (README, `doc/` or `docs/`, license). For CVA6, only the user manual and the 64-bit MMU chapter were taken; for OpenTitan, only `hw/ip/usbdev`. They are not ADR documents and are not edited.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

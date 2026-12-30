@@ -146,3 +146,7 @@ Every test drives AXI traffic. `smoke` checks the error target, `sys` the bus er
 - [`APB.md`](APB.md): the peripheral bus, behind the APB bridge.
 - [`../adr_soc/adr_interconnect.md`](../adr_soc/adr_interconnect.md): crossbar, error target and APB bridge.
 - `docs/MICROARCHITECTURE.md` sections 3 and 4.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

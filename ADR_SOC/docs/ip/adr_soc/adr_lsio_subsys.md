@@ -176,3 +176,7 @@ From `docs/LIMITATIONS.md`, where each item has its impact and the suggested fix
 - [`../protocols/APB.md`](../protocols/APB.md)
 - [`adr_periph_subsys.md`](adr_periph_subsys.md)
 - `docs/MICROARCHITECTURE.md`: section numbers quoted above refer to it.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

@@ -117,3 +117,7 @@ Parameter `DrainTimeout` (`int unsigned`, default 1024): clocks to wait for the 
 
 - `docs/MICROARCHITECTURE.md` section 6.
 - [`../adr_ip/adr_sysctrl.md`](../adr_ip/adr_sysctrl.md), [`../adr_ip/adr_wdt.md`](../adr_ip/adr_wdt.md), [`adr_debug.md`](adr_debug.md), [`adr_soc_top.md`](adr_soc_top.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

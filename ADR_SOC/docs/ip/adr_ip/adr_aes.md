@@ -249,3 +249,7 @@ There is no clear command. To remove the key from the chip, write zeros to all `
 - FIPS-197, Advanced Encryption Standard.
 - `docs/MICROARCHITECTURE.md` section 13.2.
 - [`../third_party_ip/secworks_aes/ADR.md`](../third_party_ip/secworks_aes/ADR.md) (S-boxes), [`../adr_soc/adr_periph_subsys.md`](../adr_soc/adr_periph_subsys.md), [`../protocols/APB.md`](../protocols/APB.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

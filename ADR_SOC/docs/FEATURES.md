@@ -77,3 +77,7 @@ The test regression passes on Verilator 5.020; `STATUS.md` and `results/summary_
 | Memory macros | Behavioural models only |
 
 Known limitations are listed in `LIMITATIONS.md`. The verification status is in `STATUS.md`.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

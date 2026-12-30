@@ -24,7 +24,7 @@ These can cause real problems in software or on silicon.
 | 57 | **No power management beyond clock gating.** No sleep modes, power domains or wake-up control. | **Feature gap** for low-power use. The always-on timer interrupt doesn't wake anything yet. | Design a power controller if low power is required. | Confirmed |
 | 58 | **No embedded flash controller.** Flash access is through QSPI only. | **Feature gap** if required. | Decide whether they're needed. | Confirmed |
 | 59 | **The design has no pad ring,** and peripherals have both dedicated ports and pin-mux routes. The pin mux offers only PWM, UART1 TX and SPI outputs. Inputs of muxed functions are not routed. | Pin assignment isn't final. | Decide with the package and pin plan. | Confirmed |
-| 4 | **Memories are simulation models.** ROM and SRAM use `adr_mem_model`, and DDR4 uses LiteDRAM's model (item 72). | Not usable for implementation. | Add technology macro wrappers once the target process is chosen. | Confirmed |
+| 4 | **Memories are simulation models.** ROM and SRAM use `adr_mem_model`, and DDR4 uses LiteDRAM's model (item 72). | Not usable for implementation. **Paths to and from the memories are not timed:** the models have no access or setup time, so static timing leaves 147 flip-flops that take memory read data directly without a check, and the timed simulations see no memory delay. Reported clock rates exclude memory access. | Add technology macro wrappers once the target process is chosen. | Confirmed |
 | 5 | **CLINT time base needs a real clock.** `rtc_i` is driven by the testbench. | `mtime` will not count on silicon or FPGA without one. | Add a clock source and pin once the clocking design exists. | Confirmed |
 | 64 | **The CPU has more extensions than the feature list says.** The upstream configuration also enables `B`, `Zcb`, `Zicond`, `Zicntr` and `Zihpm`, while `FEATURES.md` lists RV64GC. | `B` (with `Zbkb`, `Zbkc`), `Zcb` and `Zicond` pass their architecture tests on the RTL since 2026-12-22 (item 17). `Zicntr` and `Zihpm` have no direct test. They also add area. | Keep, or turn off the ones not needed. | Confirmed in configuration |
 
@@ -180,3 +180,7 @@ Added on 2026-11-06. All three blocks are bring-up quality: they pass sanity tes
 | 106 | **DDR4 is tested on a model at DFI level.** The test covers CPU access, cache refills, DMA, atomics and running code, with no real DRAM timing, refresh stress, training, or traffic from Ethernet. | Confirmed |
 | 107 | **Ethernet and USB don't use DDR4 in their tests,** and no test runs all the new blocks at the same time. | Confirmed |
 | 108 | **Our own test partners.** The USB host and the Ethernet VIP were written for these tests, so a shared misunderstanding of a protocol wouldn't be caught, unlike with a vendor model. Since 2026-12-16 each UVM run starts by checking the VIP's CRCs against published reference values (CRC-32 check value and FCS residue; USB CRC-16 check value and residuals, CRC5 of all 2,048 tokens); the protocol rules themselves are still our own reading. | Confirmed (CRCs cross-checked) |
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

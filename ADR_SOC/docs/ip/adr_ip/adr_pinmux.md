@@ -163,3 +163,7 @@ Before switching a pad, put the new source in its idle state (for example, start
 
 - `docs/MICROARCHITECTURE.md` section 13.6.
 - [`../adr_soc/adr_lsio_subsys.md`](../adr_soc/adr_lsio_subsys.md), [`../third_party_ip/apb_gpio/ADR.md`](../third_party_ip/apb_gpio/ADR.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

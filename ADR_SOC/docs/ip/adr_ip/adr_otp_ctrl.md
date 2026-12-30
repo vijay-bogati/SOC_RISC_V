@@ -208,3 +208,7 @@ Bits cannot be cleared. Program only the bits that must change.
 - `docs/MICROARCHITECTURE.md` section 13.8.
 - `rtl/adr_ip/otp/tb/adr_tb_otp_macro.sv` (bench model) and its walkthrough PDF.
 - [`../adr_soc/adr_periph_subsys.md`](../adr_soc/adr_periph_subsys.md), [`../protocols/APB.md`](../protocols/APB.md).
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

@@ -2,7 +2,7 @@
 
 An RV64GC SoC built from open-source IP and our own integration code, digital only for now.
 
-ADR stands for *Aadhar*, meaning "foundation". ADR is a foundation, or reference, SoC: it helps industry engineers and technology enthusiasts understand how an SoC is built, and it is an open-source base from which larger, application-specific SoCs can be built, for consumer and multimedia, communications and networking, AI and compute, edge and embedded, automotive, healthcare, aerospace and security, and education and open hardware. `docs/MICROARCHITECTURE.md` section 1 lists the domains and what a derived SoC typically adds on top of ADR.
+ADR stands for *Aadhar*, meaning "foundation". ADR is a foundation, or reference, SoC: it helps industry engineers and technology enthusiasts understand how an SoC is built, and it is a base of the kind from which larger, application-specific SoCs are built, for consumer and multimedia, communications and networking, AI and compute, edge and embedded, automotive, healthcare, aerospace and security, and education and open hardware. `docs/MICROARCHITECTURE.md` section 1 lists the domains and what a derived SoC typically adds on top of ADR.
 
 | Area | Blocks |
 |---|---|
@@ -35,7 +35,7 @@ Everything is verified in simulation, with self-checking C tests running on the 
 | `syn/` | Yosys synthesis scripts (generic gates, and the open-source sky130 library), constraints and static timing scripts |
 | `formal/` | Formal proof of the SoC's connections |
 | `scripts/` | Build helpers, the DDR4 core generator, the PDF builders, `ip_ports.py`, which prints a module's port table for the IP documents, and `wave_svg.py` and `block_svg.py`, which draw the timing and block diagrams of the IP documents from small JSON files kept next to each SVG in `docs/ip/*/images/` |
-| `docs/` | Microarchitecture specification, feature list, status, limitations and third-party records, with PDF copies in `docs/pdf/`. The testbench plans are PDF only: `docs/pdf/ADR_VERIFICATION_PLAN.pdf` (top document), `ADR_TEST_PLAN.pdf`, `ADR_COVERAGE_PLAN.pdf` and `ADR_ASSERTIONS_PLAN.pdf`; so is the bug list, `ADR_BUG_LIST.pdf` |
+| `docs/` | Microarchitecture specification, feature list, status, limitations and third-party records, with PDF copies in `docs/pdf/`. The testbench plans are PDF only: `docs/pdf/ADR_VERIFICATION_PLAN.pdf` (top document), `ADR_TEST_PLAN.pdf`, `ADR_COVERAGE_PLAN.pdf` and `ADR_ASSERTIONS_PLAN.pdf`; so is the bug list, `ADR_BUG_LIST.pdf`. Regression, coverage, timing and gate-level reports are in `docs/reports/` |
 | `docs/ip/` | One document per block, including AXI4 and APB: `protocols/`, `adr_soc/`, `adr_ip/`, and `third_party_ip/<repo>/` with an ADR note and the upstream project's own documents. Start at `docs/ip/README.md` |
 | `results/` | Sample results of the Verilator regression |
 
@@ -94,3 +94,7 @@ python3 -m venv ~/.cache/adr_docs_env
 The verification, test, coverage and assertion plans and the bug list are PDF only.
 
 `scripts/ip_docs_to_pdf.py` writes one PDF per block to `docs/pdf/ip/`, in the same folders as `docs/ip/`. A third-party block's PDF holds the ADR note, then the upstream project's own documents and its license. `ip_docs_to_pdf.py own` rebuilds only our own documents.
+
+---
+
+© 2026 Vijay Bogati. All rights reserved. Third-party parts keep their own licences and copyright.

@@ -173,6 +173,7 @@ Requirements: Verilator 5.020, `riscv64-unknown-elf-gcc`, `make`, `g++`, `python
 | [`ADR_SOC/sim/`](ADR_SOC/sim/) | File lists and run commands for Verilator, Questa, VCS, Xcelium |
 | [`ADR_SOC/syn/`](ADR_SOC/syn/) | Yosys synthesis |
 | [`ADR_SOC/docs/`](ADR_SOC/docs/) | Specification, features, limitations, third-party records, per-block datasheets, plans (PDF) |
+| [`ADR_SOC/docs/reports/`](ADR_SOC/docs/reports/) | Regression, coverage, timing and gate-level simulation reports (PDF) |
 | [`ADR_SOC/results/`](ADR_SOC/results/) | Sample Verilator results |
 
 ## 7. Status and limitations
